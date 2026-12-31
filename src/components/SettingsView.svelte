@@ -4,6 +4,7 @@
 	import Gear from "phosphor-svelte/lib/Gear";
 	import Scroll from "phosphor-svelte/lib/Scroll";
 	import Popup from "./Popup.svelte";
+	import SimDeckMark from "./SimDeckMark.svelte";
 	import Tooltip from "./Tooltip.svelte";
 
 	import { t } from "$lib/i18n";
@@ -35,6 +36,9 @@
 		$settings.brightness = Math.max(0, Math.min(100, value));
 	});
 
+	// Settings rows read better without the trailing colon some translations carry.
+	$: label = (key: string) => $t(key).replace(/\s*[:：]\s*$/, "");
+
 	async function backupConfig() {
 		await message($t("settings.backup_config.prompt"), { title: $t("settings.backup_config.title"), buttons: { ok: $t("dialog.ok") } });
 		if (await invoke("backup_config_directory")) {
@@ -48,10 +52,15 @@
 	}
 </script>
 
-<button
-	class="px-3 py-1 text-sm text-neutral-300 bg-neutral-700 hover:bg-neutral-600 transition-colors border border-neutral-600 rounded-lg"
-	on:click={() => (showPopup = true)}
->
+<button class="sd-btn-ghost" on:click={() => (showPopup = true)}>
+	<svg class="text-neutral-400" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"
+		><path
+			d="M6.9 1.8h2.2l.4 1.7 1.2.7 1.7-.5 1.1 1.9-1.3 1.2v1.4l1.3 1.2-1.1 1.9-1.7-.5-1.2.7-.4 1.7H6.9l-.4-1.7-1.2-.7-1.7.5-1.1-1.9 1.3-1.2V7.3L2.5 6.1l1.1-1.9 1.7.5 1.2-.7.4-1.7Z"
+			stroke="currentColor"
+			stroke-width="1.15"
+			stroke-linejoin="round"
+		/><circle cx="8" cy="8" r="2" stroke="currentColor" stroke-width="1.15" /></svg
+	>
 	{$t("settings.button")}
 </button>
 
@@ -63,147 +72,196 @@
 
 <Popup show={showPopup} label={$t("settings.button")}>
 	<svelte:fragment slot="header">
-		<button class="mr-2 my-1 float-right text-xl text-neutral-300" on:click={() => (showPopup = false)} aria-label={$t("settings.close")}>✕</button>
-		<h2 class="m-2 font-semibold text-xl text-neutral-300">{$t("settings.button")}</h2>
+		<button class="sd-close mr-1 my-0.5 float-right" on:click={() => (showPopup = false)} aria-label={$t("settings.close")}
+			><svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"
+				><path d="M2.5 2.5l7 7M9.5 2.5l-7 7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" /></svg
+			></button
+		>
+		<div class="flex flex-row items-center gap-3 mx-auto max-w-3xl px-3 mt-0.5 mb-4">
+			<SimDeckMark size={34} />
+			<div>
+				<h2 class="sd-heading">{$t("settings.button")}</h2>
+				<p class="mt-0.5 text-[12px] text-neutral-500">{PRODUCT_NAME}{$settings?.version ? ` · v${$settings.version}` : ""}</p>
+			</div>
+		</div>
 	</svelte:fragment>
 
 	{#if $settings}
-		<div class="flex flex-row items-center mx-2 mb-2 space-x-2">
-			<label for="settings-language" class="text-neutral-400">{$t("settings.language")}</label>
-			<div class="select-wrapper">
-				<select bind:value={$settings.language} class="w-auto pr-10!" id="settings-language">
-					<option value="de">Deutsch</option>
-					<option value="en">English</option>
-					<option value="es">Español</option>
-					<option value="fr">Français</option>
-					<option value="pt_BR">Português (Brasil)</option>
-					<option value="sv">Svenska</option>
-					<option value="uk">Українська</option>
-					<option value="zh_CN">中文</option>
-					<option value="ja">日本語</option>
-					<option value="ko">한국어</option>
-				</select>
+		<div class="mx-auto max-w-3xl px-2 pb-2">
+			<p class="sd-eyebrow mb-2 px-1">{$t("device_selector.device")}</p>
+			<div class="sd-card divide-y divide-white/[0.05]! mb-5">
+				<div class="sd-row">
+					<label for="settings-language" class="sd-row-label">{label("settings.language")}</label>
+					<Tooltip>
+						{$t("settings.language.tooltip", { PRODUCT_NAME })}
+					</Tooltip>
+					<div class="select-wrapper ml-auto">
+						<select bind:value={$settings.language} class="w-auto pr-10!" id="settings-language">
+							<option value="de">Deutsch</option>
+							<option value="en">English</option>
+							<option value="es">Español</option>
+							<option value="fr">Français</option>
+							<option value="pt_BR">Português (Brasil)</option>
+							<option value="sv">Svenska</option>
+							<option value="uk">Українська</option>
+							<option value="zh_CN">中文</option>
+							<option value="ja">日本語</option>
+							<option value="ko">한국어</option>
+						</select>
+					</div>
+				</div>
+
+				<div class="sd-row">
+					<label for="settings-brightness" class="sd-row-label">{label("settings.brightness")}</label>
+					<div class="flex flex-row items-center gap-3 ml-auto">
+						<input
+							type="range"
+							min="0"
+							max="100"
+							bind:value={$settings.brightness}
+							id="settings-brightness"
+							class="w-52"
+							style={`--sd-fill: ${$settings.brightness}%;`}
+						/>
+						<span class="w-10 text-right text-[12px] font-semibold text-neutral-300 tabular-nums">{$settings.brightness}%</span>
+					</div>
+				</div>
+
+				<div class="sd-row">
+					<label for="settings-rotation" class="sd-row-label">{label("settings.rotation")}</label>
+					<div class="flex flex-row items-center gap-3 ml-auto">
+						<input
+							type="range"
+							min="0"
+							max="270"
+							step="90"
+							bind:value={$settings.rotation}
+							id="settings-rotation"
+							class="w-52"
+							style={`--sd-fill: ${($settings.rotation / 270) * 100}%;`}
+						/>
+						<span class="w-10 text-right text-[12px] font-semibold text-neutral-300 tabular-nums">{$settings.rotation}°</span>
+					</div>
+				</div>
+
+				<div class="sd-row">
+					<label for="settings-sleep_timeout_minutes" class="sd-row-label">{label("settings.sleep_timeout_minutes")}</label>
+					<Tooltip>{$t("settings.sleep_timeout_minutes.tooltip")}</Tooltip>
+					<div class="flex flex-row items-center gap-2 ml-auto">
+						<input
+							type="number"
+							min="0"
+							bind:value={$settings.sleep_timeout_minutes}
+							class="sd-field w-16 h-8 px-2 text-[13px] text-right"
+							id="settings-sleep_timeout_minutes"
+						/>
+						<span class="text-[12.5px] text-neutral-500">{$t("settings.sleep_timeout_minutes.minutes")}</span>
+					</div>
+				</div>
+
+				<div class="sd-row">
+					<label for="settings-sleep_when_computer_locked" class="sd-row-label">{label("settings.sleep_when_computer_locked")}</label>
+					<Tooltip>{$t("settings.sleep_when_computer_locked.tooltip")}</Tooltip>
+					<input type="checkbox" class="sd-switch ml-auto" bind:checked={$settings.sleep_when_computer_locked} id="settings-sleep_when_computer_locked" />
+				</div>
 			</div>
-			<Tooltip>
-				{$t("settings.language.tooltip", { PRODUCT_NAME })}
-			</Tooltip>
-		</div>
 
-		<div class="flex flex-row items-center m-2 space-x-2">
-			<label for="settings-brightness" class="text-neutral-400">{$t("settings.brightness")}</label>
-			<input type="range" min="0" max="100" bind:value={$settings.brightness} id="settings-brightness" />
-		</div>
+			<p class="sd-eyebrow mb-2 px-1">{PRODUCT_NAME}</p>
+			<div class="sd-card divide-y divide-white/[0.05]! mb-5">
+				<div class="sd-row">
+					<label for="settings-background" class="sd-row-label">{label("settings.background")}</label>
+					<Tooltip>{$t("settings.background.tooltip", { PRODUCT_NAME })}</Tooltip>
+					<input type="checkbox" class="sd-switch ml-auto" bind:checked={$settings.background} id="settings-background" />
+				</div>
 
-		<div class="flex flex-row items-center m-2 space-x-2">
-			<label for="settings-sleep_timeout_minutes" class="text-neutral-400">{$t("settings.sleep_timeout_minutes")}</label>
-			<input
-				type="number"
-				min="0"
-				bind:value={$settings.sleep_timeout_minutes}
-				class="w-12 px-1 text-neutral-300 border border-neutral-600 rounded-lg"
-				id="settings-sleep_timeout_minutes"
-			/>
-			<span class="text-neutral-400">{$t("settings.sleep_timeout_minutes.minutes")}</span>
-			<Tooltip>{$t("settings.sleep_timeout_minutes.tooltip")}</Tooltip>
-		</div>
+				<div class="sd-row">
+					<label for="settings-autolaunch" class="sd-row-label">{label("settings.autolaunch")}</label>
+					<Tooltip>
+						{$t("settings.autolaunch.tooltip.1", { PRODUCT_NAME })}
+						{#if buildInfo?.split("</summary>")[0]?.includes("linux")}
+							<br />
+							{$t("settings.autolaunch.tooltip.2", { PRODUCT_NAME })}
+						{/if}
+					</Tooltip>
+					<input type="checkbox" class="sd-switch ml-auto" bind:checked={$settings.autolaunch} id="settings-autolaunch" />
+				</div>
 
-		<div class="flex flex-row items-center m-2 space-x-2">
-			<label for="settings-sleep_when_computer_locked" class="text-neutral-400">{$t("settings.sleep_when_computer_locked")}</label>
-			<input type="checkbox" bind:checked={$settings.sleep_when_computer_locked} id="settings-sleep_when_computer_locked" />
-			<Tooltip>{$t("settings.sleep_when_computer_locked.tooltip")}</Tooltip>
-		</div>
-
-		<div class="flex flex-row items-center m-2 space-x-2">
-			<label for="settings-rotation" class="text-neutral-400">{$t("settings.rotation")}</label>
-			<input type="range" min="0" max="270" step="90" bind:value={$settings.rotation} id="settings-rotation" />
-		</div>
-
-		<div class="flex flex-row items-center m-2 space-x-2">
-			<label for="settings-background" class="text-neutral-400">{$t("settings.background")}</label>
-			<input type="checkbox" bind:checked={$settings.background} id="settings-background" />
-			<Tooltip>{$t("settings.background.tooltip", { PRODUCT_NAME })}</Tooltip>
-		</div>
-
-		<div class="flex flex-row items-center m-2 space-x-2">
-			<label for="settings-autolaunch" class="text-neutral-400">{$t("settings.autolaunch")}</label>
-			<input type="checkbox" bind:checked={$settings.autolaunch} id="settings-autolaunch" />
-			<Tooltip>
-				{$t("settings.autolaunch.tooltip.1", { PRODUCT_NAME })}
-				{#if buildInfo?.split("</summary>")[0]?.includes("linux")}
-					<br />
-					{$t("settings.autolaunch.tooltip.2", { PRODUCT_NAME })}
+				{#if !buildInfo?.split("</summary>")[0]?.includes("windows")}
+					<div class="sd-row">
+						<label for="settings-separatewine" class="sd-row-label">{label("settings.separatewine")}</label>
+						<Tooltip>
+							{$t("settings.separatewine.tooltip", { PRODUCT_NAME })}
+						</Tooltip>
+						<input type="checkbox" class="sd-switch ml-auto" bind:checked={$settings.separatewine} id="settings-separatewine" />
+					</div>
 				{/if}
-			</Tooltip>
-		</div>
 
-		{#if !buildInfo?.split("</summary>")[0]?.includes("windows")}
-			<div class="flex flex-row items-center m-2 space-x-2">
-				<label for="settings-separatewine" class="text-neutral-400">{$t("settings.separatewine")}</label>
-				<input type="checkbox" bind:checked={$settings.separatewine} id="settings-separatewine" />
-				<Tooltip>
-					{$t("settings.separatewine.tooltip", { PRODUCT_NAME })}
-				</Tooltip>
+				<div class="sd-row">
+					<label for="settings-developer" class="sd-row-label">{label("settings.developer")}</label>
+					<Tooltip>
+						{$t("settings.developer.tooltip")}
+					</Tooltip>
+					<input type="checkbox" class="sd-switch ml-auto" bind:checked={$settings.developer} id="settings-developer" />
+				</div>
+
+				<div class="sd-row">
+					<label for="settings-disableelgato" class="sd-row-label">{label("settings.disableelgato")}</label>
+					<Tooltip>{$t("settings.disableelgato.tooltip")}</Tooltip>
+					<input type="checkbox" class="sd-switch ml-auto" bind:checked={$settings.disableelgato} id="settings-disableelgato" />
+				</div>
 			</div>
-		{/if}
 
-		<div class="flex flex-row items-center m-2 space-x-2">
-			<label for="settings-developer" class="text-neutral-400">{$t("settings.developer")}</label>
-			<input type="checkbox" bind:checked={$settings.developer} id="settings-developer" />
-			<Tooltip>
-				{$t("settings.developer.tooltip")}
-			</Tooltip>
-		</div>
+			<div class="flex flex-row flex-wrap gap-2 mb-4">
+				<button class="sd-btn" on:click={() => backupConfig()}>
+					<ClockCounterClockwise size="15" class="text-neutral-400" />
+					{$t("settings.backup_config.button")}
+				</button>
+				<button class="sd-btn" on:click={() => restoreConfig()}>
+					<ClockClockwise size="15" class="text-neutral-400" />
+					{$t("settings.restore_config.button")}
+				</button>
+				<button class="sd-btn" on:click={() => invoke("open_config_directory")}>
+					<Gear size="15" class="text-neutral-400" />
+					{$t("settings.open_config")}
+				</button>
+				<button class="sd-btn" on:click={() => invoke("open_log_directory")}>
+					<Scroll size="15" class="text-neutral-400" />
+					{$t("settings.open_logs")}
+				</button>
+			</div>
 
-		<div class="flex flex-row items-center m-2 space-x-2">
-			<label for="settings-disableelgato" class="text-neutral-400">{$t("settings.disableelgato")}</label>
-			<input type="checkbox" bind:checked={$settings.disableelgato} id="settings-disableelgato" />
-			<Tooltip>{$t("settings.disableelgato.tooltip")}</Tooltip>
+			<span class="sd-build-info block px-1 text-xs text-neutral-500">
+				{@html buildInfo}
+			</span>
 		</div>
 	{/if}
 
-	<div class="ml-2">
-		<div class="flex flex-row my-3 space-x-2">
-			<button
-				class="flex flex-row items-center px-2 py-1 text-sm text-neutral-300 bg-neutral-700 hover:bg-neutral-600 transition-colors border border-neutral-600 rounded-lg"
-				on:click={() => backupConfig()}
-			>
-				<ClockCounterClockwise class="mr-1" />
-				{$t("settings.backup_config.button")}
-			</button>
-			<button
-				class="flex flex-row items-center px-2 py-1 text-sm text-neutral-300 bg-neutral-700 hover:bg-neutral-600 transition-colors border border-neutral-600 rounded-lg"
-				on:click={() => restoreConfig()}
-			>
-				<ClockClockwise class="mr-1" />
-				{$t("settings.restore_config.button")}
-			</button>
-			<button
-				class="flex flex-row items-center px-2 py-1 text-sm text-neutral-300 bg-neutral-700 hover:bg-neutral-600 transition-colors border border-neutral-600 rounded-lg"
-				on:click={() => invoke("open_config_directory")}
-			>
-				<Gear class="mr-1" />
-				{$t("settings.open_config")}
-			</button>
-			<button
-				class="flex flex-row items-center px-2 py-1 text-sm text-neutral-300 bg-neutral-700 hover:bg-neutral-600 transition-colors border border-neutral-600 rounded-lg"
-				on:click={() => invoke("open_log_directory")}
-			>
-				<Scroll class="mr-1" />
-				{$t("settings.open_logs")}
-			</button>
-		</div>
-
-		<span class="text-xs text-neutral-400">
-			{@html buildInfo}
-		</span>
-	</div>
-
 	<svelte:fragment slot="footer">
-		<p class="mt-4 text-xs text-neutral-400">
+		<p class="mt-4 pt-3 px-2 text-[11.5px] text-neutral-500 border-t border-white/[0.06]">
 			Sim Deck is based on OpenDeck by nekename (GPL-3.0-or-later), modified by Sim Tuner, 2026-11-16. Source:
-			<button class="underline" on:click={() => invoke("open_url", { url: "https://github.com/alecweinstein/simtuner-deck" })}
-				>https://github.com/alecweinstein/simtuner-deck</button
+			<button
+				class="underline decoration-white/20 underline-offset-2 hover:text-neutral-300"
+				on:click={() => invoke("open_url", { url: "https://github.com/alecweinstein/simtuner-deck" })}>https://github.com/alecweinstein/simtuner-deck</button
 			>
 		</p>
 	</svelte:fragment>
 </Popup>
+
+<style>
+	.sd-row {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		gap: 8px;
+		min-height: 52px;
+		padding: 8px 16px;
+	}
+	.sd-row-label {
+		font-size: 13px;
+		font-weight: 500;
+		color: var(--color-neutral-200);
+	}
+	.sd-build-info :global(summary) {
+		cursor: pointer;
+	}
+</style>

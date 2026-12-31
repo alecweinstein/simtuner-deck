@@ -28,7 +28,7 @@ use tauri::{
 	menu::{IconMenuItemBuilder, MenuBuilder, MenuItemBuilder, PredefinedMenuItem},
 	tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
 };
-use tauri_plugin_log::{Target, TargetKind};
+use tauri_plugin_log::{RotationStrategy, Target, TargetKind, TimezoneStrategy};
 
 static APP_HANDLE: OnceLock<AppHandle> = OnceLock::new();
 const SAVE_PROBE: Duration = Duration::from_secs(30);
@@ -85,6 +85,7 @@ async fn main() {
 			frontend::instances::remove_instance,
 			frontend::instances::set_state,
 			frontend::instances::set_child_delay,
+			frontend::instances::set_instance_settings,
 			frontend::instances::update_image,
 			frontend::instances::trigger_virtual_press,
 			frontend::profiles::get_profiles,
@@ -229,6 +230,10 @@ async fn main() {
 				.targets([Target::new(TargetKind::LogDir { file_name: None }), Target::new(TargetKind::Stdout)])
 				.level(log::LevelFilter::Info)
 				.level_for("opendeck", log::LevelFilter::Debug)
+				// Local timestamps, and keep recent history: the default deletes the log whenever it passes 40 KB.
+				.timezone_strategy(TimezoneStrategy::UseLocal)
+				.max_file_size(2_000_000)
+				.rotation_strategy(RotationStrategy::KeepSome(5))
 				.build(),
 		)
 		.plugin(tauri_plugin_cors_fetch::init())
