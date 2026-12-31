@@ -11,6 +11,24 @@ use dashmap::DashMap;
 use serde::Serialize;
 
 static KEY_DOWN_TARGETS: LazyLock<DashMap<(String, u8), Context>> = LazyLock::new(DashMap::new);
+/// Sim Deck 2.16.0: key-downs that were not sent because the sim window could
+/// not be brought forward; their key-up is swallowed too.
+static FOCUS_SKIPPED: LazyLock<DashMap<(String, u8), ()>> = LazyLock::new(DashMap::new);
+
+fn input_has_down(instance: &crate::shared::ActionInstance) -> bool {
+	instance.action.uuid == crate::simfocus::INPUT_SIMULATION_UUID && instance.settings.get("down").and_then(|v| v.as_str()).is_some_and(|v| !v.trim().is_empty())
+}
+
+/// Does this key-down type into a window (Simulate Input), so the sim should be
+/// focused first? Navigation, Camera Replay, Face Impact, info tiles, Club
+/// Up/Down and Sim Tuner keys are other actions and never get here.
+fn needs_focus(instance: &crate::shared::ActionInstance) -> bool {
+	match instance.action.uuid.as_str() {
+		"opendeck.multiaction" => instance.children.iter().flatten().any(input_has_down),
+		"opendeck.toggleaction" => instance.children.as_ref().and_then(|c| c.get(instance.current_state as usize)).is_some_and(input_has_down),
+		_ => input_has_down(instance),
+	}
+}
 
 #[derive(Serialize)]
 struct KeyEvent {
@@ -33,6 +51,27 @@ pub async fn key_down(device: &str, key: u8) -> Result<(), anyhow::Error> {
 
 	let _ = key_moved(crate::APP_HANDLE.get().unwrap(), context.clone(), true).await;
 	KEY_DOWN_TARGETS.insert((device.to_owned(), key), context.clone());
+
+	FOCUS_SKIPPED.remove(&(device.to_owned(), key));
+	let focus_for = {
+		let Some(instance) = get_slot_mut(&context, &mut locks).await? else { return Ok(()) };
+		if instance.action.uuid == crate::simfocus::LINK_ACTION_UUID {
+			crate::simfocus::link_key_down(&instance.context);
+			return Ok(());
+		}
+		needs_focus(instance).then(|| instance.context.clone())
+	};
+	if let Some(instance_context) = focus_for {
+		// Bring the sim forward before the key types (never on key-up).
+		drop(locks);
+		if let crate::simfocus::KeyDecision::Skip(why) = crate::simfocus::prepare_for_key(&context.profile).await {
+			log::warn!("simfocus: {why}; key not sent");
+			crate::simfocus::show_alert(&instance_context);
+			FOCUS_SKIPPED.insert((device.to_owned(), key), ());
+			return Ok(());
+		}
+		locks = acquire_locks_mut().await;
+	}
 
 	let Some(instance) = get_slot_mut(&context, &mut locks).await? else { return Ok(()) };
 	if instance.action.uuid == "opendeck.multiaction" {
@@ -147,9 +186,16 @@ pub async fn key_up(device: &str, key: u8) -> Result<(), anyhow::Error> {
 	if context != expected_context {
 		return Ok(());
 	}
+	if FOCUS_SKIPPED.remove(&(device.to_owned(), key)).is_some() {
+		return Ok(());
+	}
 
 	let slot = get_slot_mut(&context, &mut locks).await?;
 	let Some(instance) = slot else { return Ok(()) };
+	if instance.action.uuid == crate::simfocus::LINK_ACTION_UUID {
+		crate::simfocus::link_key_up(instance.context.clone());
+		return Ok(());
+	}
 
 	if instance.action.uuid == "opendeck.toggleaction" {
 		let index = instance.current_state as usize;

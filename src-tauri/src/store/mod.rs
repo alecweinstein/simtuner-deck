@@ -137,6 +137,8 @@ pub struct Settings {
 	pub separatewine: bool,
 	pub developer: bool,
 	pub disableelgato: bool,
+	/// Sim Deck 2.16.0: bring the sim window forward before Simulate Input keys.
+	pub autofocus_sim: bool,
 }
 
 impl Default for Settings {
@@ -153,6 +155,7 @@ impl Default for Settings {
 			separatewine: false,
 			developer: false,
 			disableelgato: true,
+			autofocus_sim: true,
 		}
 	}
 }
