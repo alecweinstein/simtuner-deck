@@ -73,11 +73,19 @@
 </script>
 
 <Popup show label={$t("plugin_details.title", { name: details.name })}>
-	<button class="mr-2 my-1 float-right text-xl text-neutral-300" on:click={close} aria-label={$t("settings.close")}>✕</button>
+	<button class="sd-close mr-1 my-0.5 float-right" on:click={close} aria-label={$t("settings.close")}
+		><svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"
+			><path d="M2.5 2.5l7 7M9.5 2.5l-7 7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" /></svg
+		></button
+	>
 	<div class="flex flex-row items-start">
-		<img src={"https://openactionapi.github.io/plugins/icons/" + id + ".png"} alt={details.name} class="size-48 rounded-2xl" />
-		<div class="flex flex-col justify-center h-48 ml-8">
-			<div class="text-3xl text-neutral-200">{details.name}</div>
+		<img
+			src={"https://openactionapi.github.io/plugins/icons/" + id + ".png"}
+			alt={details.name}
+			class="size-40 rounded-[28px] bg-black shadow-[0_0_0_1px_rgb(255_255_255/0.08),0_18px_40px_-12px_rgb(0_0_0/0.8)]"
+		/>
+		<div class="flex flex-col justify-center h-40 ml-8">
+			<div class="text-[28px] font-semibold tracking-[-0.015em] text-neutral-50">{details.name}</div>
 			<div class="flex items-center mt-2 text-lg text-neutral-400">
 				<span class="mr-2">{$t("plugin_details.by")}</span>
 				<img src={"https://avatars.githubusercontent.com/" + details.repository.split("/")[3]} alt="Author avatar" class="size-7 mr-1.5 rounded-full" />
@@ -98,19 +106,16 @@
 			</div>
 
 			<div class="flex flex-row items-center mt-6">
-				<button
-					on:click={install}
-					class="px-8 py-3 active:translate-y-0.5 text-lg text-neutral-100 bg-indigo-600 hover:bg-indigo-500 transition-colors border border-indigo-500 rounded-l-lg"
-				>
+				<button on:click={install} class="sd-btn-primary h-11 px-8 active:translate-y-0.5 text-[15px] rounded-r-none!">
 					{$t("plugin_details.install")}
 				</button>
 
 				<button
 					on:click={() => invoke("open_url", { url: details.download_url ?? details.repository + "/releases/latest" })}
-					class="ml-1 p-3.5 active:translate-y-0.5 text-lg text-neutral-100 bg-indigo-600 hover:bg-indigo-500 transition-colors border border-indigo-500 rounded-r-lg"
+					class="sd-btn-primary ml-px h-11 w-11 active:translate-y-0.5 rounded-l-none!"
 					aria-label={$t("plugin_details.download_latest")}
 				>
-					<ArrowSquareOut size={24} />
+					<ArrowSquareOut size={20} />
 				</button>
 
 				{#if downloadCount}
@@ -125,7 +130,7 @@
 
 	<!-- svelte-ignore a11y-no-noninteractive-element-interactions -->
 	<div
-		class="mt-4 p-6 plugin-readme text-neutral-300 border-4 border-neutral-600 rounded-xl"
+		class="sd-card mt-5 p-6 plugin-readme text-[14px] leading-relaxed text-neutral-300"
 		on:click={handleReadmeClick}
 		on:keyup={handleReadmeClick}
 		role="region"

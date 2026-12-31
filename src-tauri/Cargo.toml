@@ -1,7 +1,7 @@
 [package]
 name = "opendeck"
-version = "2.14.5"
-description = "Sim Deck — golf-sim controller for the Ajazz AKP153E"
+version = "2.16.14"
+description = "Sim Deck — golf-sim desk controller"
 authors = ["Sim Tuner", "Aman Khanna (nekename)"]
 license = "GPL-3.0-or-later"
 repository = "https://github.com/alecweinstein/simtuner-deck"
@@ -22,7 +22,9 @@ tokio-tungstenite = "0.28"
 tiny_http = "0.12"
 elgato-streamdeck = { version = "0.14", default-features = false, features = ["async"] }
 hidapi = "2.6"
-image = { version = "0.25", default-features = false, features = ["bmp", "jpeg"] }
+image = { version = "0.25", default-features = false, features = ["bmp", "jpeg", "png", "webp"] }
+# HEIC / HEIF (iPhone photos) for the photo slideshow: pure Rust (MIT OR Apache-2.0), no C, no unsafe.
+heifer = { version = "1", default-features = false, features = ["heic"] }
 streamdeck-strip-render = { git = "https://github.com/FrostyCoolSlug/streamdeck-strip-render", rev = "23fa1399" }
 
 # Smaller utility libraries
@@ -49,6 +51,7 @@ zip = { version = "6.0", default-features = false, features = ["deflate", "zstd"
 active-win-pos-rs = "0.10"
 sysinfo = { version = "0.38", default-features = false, features = ["system"] }
 semver = "1.0"
+sha2 = "0.10"
 path-slash = "0.2"
 fix-path-env = { git = "https://github.com/tauri-apps/fix-path-env-rs", rev = "c4c45d503ea115a839aae718d02f79e7c7f0f673" }
 font-loader = "0.11"
@@ -59,7 +62,16 @@ psp = { git = "https://github.com/pewsheen/psp", rev = "d2936425122e26822a2c126e
 libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = "0.61"
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
+
+[dev-dependencies]
+# Encoder only to build small HEIC fixtures inside the tests.
+heifer = { version = "1", default-features = true, features = ["heic", "encoder"] }
 
 [features]
 custom-protocol = ["tauri/custom-protocol"]
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

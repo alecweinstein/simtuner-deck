@@ -1,14 +1,17 @@
 Sim Deck device plugin (opendeck-akp153)
-Version: 0.11.2
+Version: 0.11.3
 License: GPL-3.0-or-later
 
-Source: https://github.com/alecweinstein/simtuner-deck-akp153
-Pinned commit: fedfea2aaf3c353f80807595323c96a2cc4abf43
-Branch: cursor/sim-deck-device-name-1e77
-Pull request: https://github.com/alecweinstein/simtuner-deck-akp153/pull/1
+Source: plugins/opendeck-akp153 in this repository
+https://github.com/alecweinstein/simtuner-deck/tree/2.16.14/plugins/opendeck-akp153
 
-The Windows CI workflow checks out this commit, builds opendeck-akp153.exe, and copies it to
-st.lynx.plugins.opendeck-akp153.sdPlugin/opendeck-akp153-win.exe before the NSIS build.
+That directory is commit e5b27c2a5ffa1349f0e8b4b6b5748ad7804962df of
+https://github.com/alecweinstein/simtuner-deck-akp153 (local branch simdeck-2.14.15 on top of
+fedfea2aaf3c353f80807595323c96a2cc4abf43), with the NOTICE, CHANGES and manifest.json that
+Sim Deck 2.16.14 ships.
+
+Build it and copy the result into
+st.lynx.plugins.opendeck-akp153.sdPlugin/ before the NSIS build. See BUILDING-SIMDECK.md.
 The binaries are not stored in this repository.
 
 Display name for AKP153, AKP153E (0300:1010), and AKP153E rev. 2 (0300:3010) is "Sim Deck".

@@ -1,8 +1,11 @@
+mod instance_swap;
 pub mod instances;
+mod preset_states;
 pub mod plugins;
 pub mod profiles;
 pub mod property_inspector;
 pub mod settings;
+pub mod updates;
 
 use crate::shared::{CATEGORIES, Category, DEVICES, DeviceInfo};
 
@@ -54,13 +57,17 @@ pub async fn restart(app: tauri::AppHandle) {
 }
 
 #[command]
-pub async fn get_devices() -> dashmap::DashMap<String, DeviceInfo> {
-	DEVICES.clone()
+pub async fn get_devices() -> std::collections::HashMap<String, DeviceInfo> {
+	crate::shared::devices_for_ui()
 }
 
 pub async fn update_devices() {
+	#[cfg(test)]
+	if crate::APP_HANDLE.get().is_none() {
+		return;
+	}
 	let app = crate::APP_HANDLE.get().unwrap();
-	let _ = app.get_webview_window("main").unwrap().emit("devices", DEVICES.clone());
+	let _ = app.get_webview_window("main").unwrap().emit("devices", crate::shared::devices_for_ui());
 }
 
 #[command]

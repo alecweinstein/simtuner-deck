@@ -5,10 +5,20 @@ import { getWebserverUrl } from "./ports.ts";
 
 import { invoke } from "@tauri-apps/api/core";
 
+// Saved key art lives at a path that belongs to the slot, not the button (images/<device>/<page>/Keypad.<pos>.0/0.png).
+// Swapping, moving, pasting or replacing buttons puts different art behind the same path, but the webview keeps
+// showing the image it first loaded from a URL for as long as the window is open (the local webserver sends no cache
+// headers, and same-document image loads are reused regardless). So after any such change the generation is bumped,
+// every file URL gets a new `?g=` query (the webserver ignores it) and the art is fetched again.
+let imageGeneration = 0;
+export function invalidateImagePaths() {
+	imageGeneration++;
+}
+
 export function getImage(image: string | undefined, fallback: string | undefined): string {
 	if (!image) return fallback ? getImage(fallback, undefined) : "/alert.png";
 	if (image.startsWith("opendeck/")) return image.replace("opendeck", "");
-	if (!image.startsWith("data:")) return getWebserverUrl(image);
+	if (!image.startsWith("data:")) return getWebserverUrl(image) + (imageGeneration ? `?g=${imageGeneration}` : "");
 	const svgxmlre = /^data:image\/svg\+xml(?!.*?;base64.*?)(?:;[\w=]*)*,(.+)/;
 	const base64re = /^data:image\/(apng|avif|gif|jpeg|png|svg\+xml|webp|bmp|x-icon|tiff);base64,([A-Za-z0-9+/]+={0,2})?/;
 	if (svgxmlre.test(image)) {

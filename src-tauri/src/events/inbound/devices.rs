@@ -8,6 +8,8 @@ use serde::Deserialize;
 
 pub async fn register_device(uuid: &str, mut event: PayloadEvent<crate::shared::DeviceInfo>) -> Result<(), anyhow::Error> {
 	if uuid.is_empty() || Some(uuid) == DEVICE_NAMESPACES.read().await.get(&event.payload.id[..2]).map(|x| x.as_str()) {
+		// A newly registered connection cannot still be holding an earlier press.
+		crate::events::outbound::keypad::release_device(&event.payload.id).await;
 		// Seed before profile stores load so a replaced Golf Home is what gets cached.
 		crate::golfdeck::seed_if_needed(&event.payload).await;
 		if let Ok(profiles) = get_device_profiles(&event.payload.id) {
@@ -20,11 +22,20 @@ pub async fn register_device(uuid: &str, mut event: PayloadEvent<crate::shared::
 			}
 		}
 
+		log::info!(
+			"Device registered: {} \"{}\" ({} rows x {} columns), {} deck(s) now connected",
+			event.payload.id,
+			event.payload.name,
+			event.payload.rows,
+			event.payload.columns,
+			DEVICES.len() + usize::from(!DEVICES.contains_key(&event.payload.id))
+		);
 		event.payload.plugin = uuid.to_owned();
 		let _ = crate::events::outbound::devices::device_did_connect(&event.payload.id, (&event.payload).into()).await;
 		DEVICES.insert(event.payload.id.clone(), event.payload.clone());
 		let _ = crate::events::outbound::devices::set_device_brightness(&event.payload.id, crate::store::get_settings().value.brightness).await;
 		let _ = crate::device_sleep::apply_initial_device_sleep(&event.payload.id).await;
+		crate::idle_photos::preslice_for_device(&event.payload);
 		crate::events::frontend::update_devices().await;
 
 		let mut locks = crate::store::profiles::acquire_locks_mut().await;
@@ -40,6 +51,11 @@ pub async fn register_device(uuid: &str, mut event: PayloadEvent<crate::shared::
 		{
 			let _ = crate::events::outbound::will_appear::will_appear(instance).await;
 		}
+		drop(locks);
+
+		// A fresh start re-initialises the deck a second time once everything has settled; do the
+		// same here so an unplugged and replugged deck fully recovers without restarting Sim Deck.
+		crate::replug::reinit_after_register(event.payload.id.clone());
 
 		Ok(())
 	} else {
@@ -49,11 +65,12 @@ pub async fn register_device(uuid: &str, mut event: PayloadEvent<crate::shared::
 
 pub async fn deregister_device(uuid: &str, event: PayloadEvent<String>) -> Result<(), anyhow::Error> {
 	if uuid.is_empty() || Some(uuid) == DEVICE_NAMESPACES.read().await.get(&event.payload[..2]).map(|x| x.as_str()) {
+		let mut locks = crate::store::profiles::acquire_locks_mut().await;
+		crate::events::outbound::keypad::release_device(&event.payload).await;
 		if !DEVICES.contains_key(&event.payload) {
 			return Ok(());
 		}
 
-		let mut locks = crate::store::profiles::acquire_locks_mut().await;
 
 		let selected_profile = locks.device_stores.get_selected_profile(&event.payload)?;
 		let profile = locks.profile_stores.get_profile_store(&DEVICES.get(&event.payload).unwrap(), &selected_profile)?;
@@ -83,6 +100,7 @@ pub async fn deregister_device(uuid: &str, event: PayloadEvent<String>) -> Resul
 
 		let _ = crate::events::outbound::devices::device_did_disconnect(&event.payload).await;
 		DEVICES.remove(&event.payload);
+		log::info!("Device deregistered: {}, {} deck(s) still connected", event.payload, DEVICES.len());
 		crate::device_sleep::deregister_device(&event.payload);
 		crate::events::frontend::update_devices().await;
 
@@ -99,16 +117,29 @@ pub struct PressPayload {
 }
 
 pub async fn key_down(event: PayloadEvent<PressPayload>) -> Result<(), anyhow::Error> {
-	if crate::device_sleep::note_activity(&event.payload.device).await.unwrap_or(false) {
+	// The press that wakes an idle deck only wakes it (its key-up is swallowed too).
+	if crate::device_sleep::key_event(&event.payload.device, event.payload.position, true).await {
+		crate::events::outbound::keypad::cancel_key(&event.payload.device, event.payload.position).await;
+		return Ok(());
+	}
+	if crate::device_test::on_key(&event.payload.device, event.payload.position, true) {
+		crate::events::outbound::keypad::cancel_key(&event.payload.device, event.payload.position).await;
 		return Ok(());
 	}
 	crate::events::outbound::keypad::key_down(&event.payload.device, event.payload.position).await
 }
 
 pub async fn key_up(event: PayloadEvent<PressPayload>) -> Result<(), anyhow::Error> {
-	if crate::device_sleep::note_activity(&event.payload.device).await.unwrap_or(false) {
+	let pending = crate::events::outbound::keypad::has_pending_input(&event.payload.device, event.payload.position);
+	let sleep_swallowed = crate::device_sleep::key_event(&event.payload.device, event.payload.position, false).await;
+	if sleep_swallowed && !pending {
 		return Ok(());
 	}
+	let test_swallowed = crate::device_test::on_key(&event.payload.device, event.payload.position, false);
+	if test_swallowed && !pending {
+		return Ok(());
+	}
+	// A simulated input that is still held must always receive its release.
 	crate::events::outbound::keypad::key_up(&event.payload.device, event.payload.position).await
 }
 

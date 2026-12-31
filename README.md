@@ -24,7 +24,7 @@ When an official build first sees an AKP153, AKP153E (`0300:1010`), or AKP153E r
 ## What is in this repository
 
 - OpenDeck Starter Pack (Simulate Input, Switch Profile), built from the sources in `plugins/`
-- AKP153 device plugin 0.11.2, built in CI from `alecweinstein/simtuner-deck-akp153` commit `fedfea2aaf3c353f80807595323c96a2cc4abf43`. The device is shown as Sim Deck. The profile folder id is unchanged.
+- Sim Deck device plugin 0.11.3, built from the sources in `plugins/opendeck-akp153/` (GPL-3.0-or-later, based on opendeck-akp153 by Andrey Viktorov). The device is shown as Sim Deck. The profile folder id is unchanged.
 - Host-side seeding and upgrade logic in `src-tauri/src/golfdeck.rs`, which is a no-op when no profile pack is bundled
 
 App branding lives under `simtuner/branding/`. The paid profile pack, key icons, and Golf Deck strip plugin are a separate work and are not part of this corresponding source.
@@ -35,7 +35,7 @@ Start at login is on. The login launch uses `--hide`, so the window stays in the
 
 ## Build the Windows setup
 
-The GitHub Actions workflow `.github/workflows/windows-setup.yml` builds the AKP153 plugin from the pinned commit, then builds the NSIS `.exe` on tag pushes matching `v*` or `simtuner-*`, and on `workflow_dispatch`. It uploads the exe as a CI artifact. It does not attach installers to GitHub Releases. Official paid installers are built separately, with the private pack overlaid, and are distributed through Whop and simtuner.com.
+The GitHub Actions workflow `.github/workflows/windows-setup.yml` builds the device plugin 0.11.3 from `plugins/opendeck-akp153`, then builds the NSIS `.exe` on tag pushes matching `v*` or `simtuner-*`, and on `workflow_dispatch`. It uploads the exe as a CI artifact. It does not attach installers to GitHub Releases. Official paid installers are built separately, with the private pack overlaid, and are distributed through Whop and simtuner.com.
 
 Authenticode signing runs only when secrets are present:
 
@@ -50,6 +50,8 @@ deno task tauri build --bundles nsis
 ```
 
 The setup exe is written under `src-tauri/target/release/bundle/nsis/`.
+
+Corresponding source for Sim Deck 2.16.14 is the tag [`2.16.14`](https://github.com/alecweinstein/simtuner-deck/tree/2.16.14). Build steps are in [BUILDING-SIMDECK.md](BUILDING-SIMDECK.md).
 
 ## License
 
