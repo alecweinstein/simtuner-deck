@@ -3,14 +3,23 @@
 
 mod application_watcher;
 mod device_sleep;
+mod device_test;
 mod elgato;
 mod encoder_layouts;
 mod events;
 mod golfdeck;
+mod idle_photos;
+mod golfdeck_seed;
+mod golfdeck_upgrade;
+mod license;
 mod plugins;
 mod power_events;
+mod replug;
+mod reset;
 mod shared;
+mod simfocus;
 mod store;
+mod versioning;
 mod zip_extract;
 
 mod built_info {
@@ -28,7 +37,7 @@ use tauri::{
 	menu::{IconMenuItemBuilder, MenuBuilder, MenuItemBuilder, PredefinedMenuItem},
 	tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
 };
-use tauri_plugin_log::{Target, TargetKind};
+use tauri_plugin_log::{RotationStrategy, Target, TargetKind, TimezoneStrategy};
 
 static APP_HANDLE: OnceLock<AppHandle> = OnceLock::new();
 const SAVE_PROBE: Duration = Duration::from_secs(30);
@@ -82,9 +91,12 @@ async fn main() {
 			frontend::get_fonts,
 			frontend::instances::create_instance,
 			frontend::instances::move_instance,
+			frontend::instances::swap_instances,
+			frontend::instances::replace_instance,
 			frontend::instances::remove_instance,
 			frontend::instances::set_state,
 			frontend::instances::set_child_delay,
+			frontend::instances::set_instance_settings,
 			frontend::instances::update_image,
 			frontend::instances::trigger_virtual_press,
 			frontend::profiles::get_profiles,
@@ -102,14 +114,52 @@ async fn main() {
 			frontend::plugins::show_settings_interface,
 			frontend::settings::get_settings,
 			frontend::settings::set_settings,
+			frontend::settings::note_window_activity,
+			idle_photos::idle_photos_list,
+			idle_photos::idle_photos_add,
+			idle_photos::idle_photos_remove,
+			idle_photos::idle_photos_reorder,
 			frontend::settings::open_config_directory,
 			frontend::settings::open_log_directory,
 			frontend::settings::get_build_info,
 			frontend::settings::backup_config_directory,
+			frontend::settings::reset_to_defaults,
 			frontend::settings::restore_config_directory,
+			frontend::updates::fetch_update_feed,
+			frontend::updates::get_app_version,
+			device_test::device_test_list,
+			device_test::device_test_start,
+			device_test::device_test_ping,
+			device_test::device_test_images,
+			device_test::device_test_clear,
+			device_test::device_test_brightness,
+			device_test::device_test_take_presses,
+			device_test::device_test_go_live,
+			device_test::device_test_switch_profile,
+			device_test::device_test_finish,
+			device_test::device_test_sim_status,
+			device_test::device_test_save_record,
+			device_test::device_test_take_launch_flag,
+			device_test::device_test_launch_pending,
+			license::license_status,
+			license::license_recheck,
+			license::license_activate,
+			license::license_deactivate,
+			license::license_take_pending_link,
+			simfocus::sim_links_list,
+			simfocus::sim_link_capture,
+			simfocus::sim_windows_list,
+			simfocus::sim_pick_window,
+			simfocus::sim_unlink,
+			simfocus::sim_targets_open,
 		])
 		.setup(|app| {
 			APP_HANDLE.set(app.handle().clone()).unwrap();
+
+			// Start menu shortcut "Sim Deck Device Test" runs sim-deck.exe --device-test.
+			if std::env::args().any(|v| v == "--device-test") {
+				device_test::request_launch_ui();
+			}
 
 			#[cfg(windows)]
 			if !std::env::args().any(|v| v == "--hide") {
@@ -121,13 +171,12 @@ async fn main() {
 			}
 
 			let mut settings = store::get_settings();
-			use std::cmp::Ordering;
 			use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
+			use versioning::{StoredVersion, check_stored_version};
 			let current_version = semver::Version::parse(built_info::PKG_VERSION)?;
 			let settings_version = semver::Version::parse(&settings.value.version)?;
-			let cmp = (current_version.major, current_version.minor).cmp(&(settings_version.major, settings_version.minor));
-			match cmp {
-				Ordering::Less => {
+			match check_stored_version(&current_version, &settings_version) {
+				StoredVersion::UpgradeRequired => {
 					app.get_webview_window("main").unwrap().close().unwrap();
 					app.dialog()
 						.message(format!(
@@ -140,11 +189,16 @@ async fn main() {
 						.show(|_| APP_HANDLE.get().unwrap().exit(1));
 					return Ok(());
 				}
-				Ordering::Greater => {
+				StoredVersion::Update => {
 					settings.value.version = built_info::PKG_VERSION.to_owned();
 					settings.save()?;
 				}
-				_ => {}
+				StoredVersion::Keep => {}
+			}
+			// 2.16.9: idle settings (10-minute default, sleep / screensaver) for settings files from older builds.
+			if device_sleep::migrate_idle_settings(&mut settings.value) {
+				log::info!("Idle settings migrated: after {} minute(s), mode {}", settings.value.sleep_timeout_minutes, settings.value.idle_mode);
+				settings.save()?;
 			}
 
 			#[cfg(not(debug_assertions))]
@@ -172,8 +226,16 @@ async fn main() {
 			});
 
 			plugins::initialise_plugins();
+			license::init();
+			let _ = simfocus::load_targets();
+			// Launched by a simtuner://activate link (Sim Deck wasn't running).
+			if let Some(link) = std::env::args().find(|a| a.starts_with("simtuner://activate")) {
+				license::handle_activate_url(&link);
+			}
 			application_watcher::init_application_watcher();
 			device_sleep::init_device_sleep();
+			// 2.16.9: the default slideshow photos, offered once to every install.
+			std::thread::spawn(idle_photos::seed_defaults);
 			power_events::init_power_events();
 
 			let label = IconMenuItemBuilder::with_id("label", PRODUCT_NAME)
@@ -182,10 +244,11 @@ async fn main() {
 				.build(app)?;
 			let show = MenuItemBuilder::with_id("show", "Show").build(app)?;
 			let hide = MenuItemBuilder::with_id("hide", "Hide").build(app)?;
+			let device_test_item = MenuItemBuilder::with_id("device_test", "Sim Deck Device Test").build(app)?;
 			let restart = MenuItemBuilder::with_id("restart", "Restart").build(app)?;
 			let quit = MenuItemBuilder::with_id("quit", "Quit").build(app)?;
 			let separator = PredefinedMenuItem::separator(app)?;
-			let menu = MenuBuilder::new(app).items(&[&label, &separator, &show, &hide, &separator, &restart, &quit]).build()?;
+			let menu = MenuBuilder::new(app).items(&[&label, &separator, &show, &hide, &device_test_item, &separator, &restart, &quit]).build()?;
 			let _tray = TrayIconBuilder::with_id("sim-deck")
 				.tooltip(PRODUCT_NAME)
 				.menu(&menu)
@@ -206,6 +269,11 @@ async fn main() {
 					let _ = match event.id().as_ref() {
 						"show" => show_window(app),
 						"hide" => hide_window(app),
+						"device_test" => {
+							let shown = show_window(app);
+							device_test::open_ui(app);
+							shown
+						}
 						"restart" => shared::restart(app),
 						"quit" => {
 							app.exit(0);
@@ -229,13 +297,19 @@ async fn main() {
 				.targets([Target::new(TargetKind::LogDir { file_name: None }), Target::new(TargetKind::Stdout)])
 				.level(log::LevelFilter::Info)
 				.level_for("opendeck", log::LevelFilter::Debug)
+				// Local timestamps, and keep recent history: the default deletes the log whenever it passes 40 KB.
+				.timezone_strategy(TimezoneStrategy::UseLocal)
+				.max_file_size(2_000_000)
+				.rotation_strategy(RotationStrategy::KeepSome(5))
 				.build(),
 		)
 		.plugin(tauri_plugin_cors_fetch::init())
 		.plugin(
 			tauri_plugin_single_instance::Builder::new()
 				.callback(|app, args, _| {
-					if let Some(pos) = args.iter().position(|x| x.starts_with("openaction://") || x.starts_with("simtuner://"))
+					if let Some(link) = args.iter().find(|x| x.starts_with("simtuner://activate")) {
+						license::handle_activate_url(link);
+					} else if let Some(pos) = args.iter().position(|x| x.starts_with("openaction://") || x.starts_with("simtuner://"))
 						&& let Ok(url) = reqwest::Url::parse(&args[pos])
 						&& let Some(mut path) = url.path_segments()
 					{
@@ -257,6 +331,9 @@ async fn main() {
 								});
 							});
 						}
+					} else if args.iter().any(|x| x.to_lowercase().trim() == "--device-test") {
+						let _ = show_window(app);
+						device_test::open_ui(app);
 					} else if let Some(pos) = args.iter().position(|x| x.to_lowercase().trim() == "--reload-plugin") {
 						if args.len() > pos + 1 {
 							let app = app.clone();
@@ -303,6 +380,9 @@ async fn main() {
 		.on_window_event(|window, event| {
 			if window.label() != "main" {
 				return;
+			}
+			if let WindowEvent::Focused(true) = event {
+				tauri::async_runtime::spawn(device_sleep::note_window_activity());
 			}
 			if let WindowEvent::CloseRequested { api, .. } = event {
 				if store::get_settings().value.background {

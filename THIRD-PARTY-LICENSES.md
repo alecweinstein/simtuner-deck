@@ -10,7 +10,7 @@ The host binary links these notable components:
 | elgato-streamdeck 0.14 | MPL-2.0 | https://github.com/OpenActionAPI/rust-elgato-streamdeck |
 | Tauri, serde, tokio, image, and the other crates in src-tauri/Cargo.lock | MIT, Apache-2.0, MIT OR Apache-2.0, or the SPDX expression recorded on that crate | crates.io (repository field of each crate) |
 
-The bundled Ajazz AKP153 plugin (GPL-3.0-or-later, source in NOTICE) links **mirajazz**, which is MPL-2.0:
+The bundled Sim Deck device plugin (GPL-3.0-or-later, source in NOTICE) links **mirajazz**, which is MPL-2.0:
 https://github.com/4ndv/mirajazz
 
 MPL-2.0 source for unmodified library dependencies is the tagged upstream revision those crates pin. This install does not vendor every crate's full source tree; the corresponding source is the public repository and version named here and in Cargo.lock.
@@ -1375,3 +1375,15 @@ Generated from `cargo metadata` for this revision. The list is every crate in Ca
 - zvariant 5.9.2 — MIT — https://github.com/z-galaxy/zbus/
 - zvariant_derive 5.9.2 — MIT — https://github.com/z-galaxy/zbus/
 - zvariant_utils 3.3.0 — MIT — https://github.com/z-galaxy/zbus/
+
+## Bundled photos
+
+The three default pictures for the idle Photo slideshow are free photos of real golf courses from Wikimedia Commons. They are cropped and resized only. Credit is not required, but is given here.
+
+| Photo | Author | License | Source |
+| --- | --- | --- | --- |
+| Coastal links (La Moye Golf Club, Jersey) | Man vyi | Public domain | https://commons.wikimedia.org/wiki/File:La_Moye_Golf_Club_Jersey_c.jpg |
+| Parkland fairway (Letterkenny Golf Course, 12th hole) | ErnstJunger0 | CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/) | https://commons.wikimedia.org/wiki/File:12th_LKGC.jpg |
+| Green with flag (The Ridges at Village Creek State Park, 9th green west) | Brandonrush | CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/) | https://commons.wikimedia.org/wiki/File:9th_Green_(west)_at_The_Ridges_at_Village_Creek_State_Park.jpg |
+
+Details: src-tauri/assets/default-photos/CREDITS.md

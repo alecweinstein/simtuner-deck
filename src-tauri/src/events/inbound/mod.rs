@@ -70,6 +70,13 @@ pub enum InboundEventType {
 	DeviceBrightness(misc::DeviceBrightnessEvent),
 }
 
+/// Device Test: asks the window to show `profile` on `device`, exactly like a plugin's switchProfile would.
+pub async fn switch_profile_for_test(device: &str, profile: &str) -> Result<(), anyhow::Error> {
+	let event: misc::SwitchProfileEvent = serde_json::from_value(serde_json::json!({ "device": device, "profile": profile }))?;
+	crate::device_test::note_switch(device, profile);
+	misc::switch_profile(event).await
+}
+
 pub async fn process_incoming_message(data: Result<Message, Error>, uuid: &str, skip_auth: bool) {
 	if let Ok(Message::Text(text)) = data {
 		let decoded: InboundEventType = match serde_json::from_str(&text) {
@@ -114,6 +121,8 @@ pub async fn process_incoming_message(data: Result<Message, Error>, uuid: &str, 
 			} else if matches!(decoded, InboundEventType::SwitchProfile(_) | InboundEventType::DeviceBrightness(_))
 				&& uuid != "com.amansprojects.starterpack.sdPlugin"
 				&& uuid != "opendeck_alternative_elgato_implementation"
+				// Sim Deck: the strip plugin's Sim Tuner menu keys switch pages.
+				&& !(uuid == "com.simtuner.golfdeck.strip.sdPlugin" && matches!(decoded, InboundEventType::SwitchProfile(_)))
 			{
 				return;
 			}
