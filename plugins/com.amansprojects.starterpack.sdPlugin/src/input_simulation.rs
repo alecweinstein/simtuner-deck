@@ -1,9 +1,10 @@
-use std::sync::LazyLock;
+use std::sync::{LazyLock, MutexGuard};
+use std::time::{Duration, Instant};
 
 use openaction::*;
 
 use enigo::{
-	Enigo, Settings,
+	Button, Direction, Enigo, Key, Settings,
 	agent::{Agent, Token},
 };
 use serde::{Deserialize, Serialize};
@@ -11,19 +12,340 @@ use serde_json::{Value::Null, json};
 use tokio::sync::Mutex;
 
 static ENIGO: LazyLock<Mutex<Option<Enigo>>> = LazyLock::new(|| Mutex::new(Option::None));
+static TRACKER: LazyLock<std::sync::Mutex<Tracker>> =
+	LazyLock::new(|| std::sync::Mutex::new(Tracker::new(MAX_HOLD)));
+static WATCHDOG: std::sync::Once = std::sync::Once::new();
 
-async fn execute_input(value: Option<String>) -> Result<(), anyhow::Error> {
-	let Some(value) = value else {
-		return Ok(());
-	};
-	if value.trim().is_empty() {
-		return Ok(());
+/// Longest continuous simulated hold. Long enough for a full aim sweep.
+const MAX_HOLD: Duration = Duration::from_secs(10);
+const RELEASE_ATTEMPTS: usize = 3;
+
+fn tracker() -> MutexGuard<'static, Tracker> {
+	TRACKER.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum HeldInput {
+	Key(Key),
+	Raw(u16),
+	Button(Button),
+}
+
+impl HeldInput {
+	fn release(self) -> Token {
+		match self {
+			Self::Key(k) => Token::Key(k, Direction::Release),
+			Self::Raw(k) => Token::Raw(k, Direction::Release),
+			Self::Button(b) => Token::Button(b, Direction::Release),
+		}
+	}
+}
+
+fn classify(token: &Token) -> Option<(HeldInput, Direction)> {
+	match token {
+		Token::Key(k, d) => Some((HeldInput::Key(*k), *d)),
+		Token::Raw(k, d) => Some((HeldInput::Raw(*k), *d)),
+		Token::Button(b, d) => Some((HeldInput::Button(*b), *d)),
+		_ => None,
+	}
+}
+
+#[derive(Clone, Debug)]
+struct Hold {
+	input: HeldInput,
+	owner: Option<String>,
+	since: Instant,
+}
+
+struct Tracker {
+	held: Vec<Hold>,
+	/// Owners whose hold was ended by the watchdog; their late release is ignored.
+	expired: Vec<String>,
+	max_hold: Duration,
+	retry_delay: Duration,
+}
+
+impl Tracker {
+	fn new(max_hold: Duration) -> Self {
+		Self {
+			held: Vec::new(),
+			expired: Vec::new(),
+			max_hold,
+			retry_delay: Duration::from_millis(20),
+		}
 	}
 
+	fn send_release<F>(&self, input: HeldInput, exec: &mut F) -> Result<(), anyhow::Error>
+	where
+		F: FnMut(&Token) -> Result<(), anyhow::Error>,
+	{
+		let token = input.release();
+		let mut attempt = 1;
+		loop {
+			match exec(&token) {
+				Ok(()) => return Ok(()),
+				Err(error) => {
+					log::error!(
+						"Failed to release simulated input {input:?} (attempt {attempt}/{RELEASE_ATTEMPTS}): {error}"
+					);
+					if attempt >= RELEASE_ATTEMPTS {
+						return Err(error);
+					}
+					attempt += 1;
+					std::thread::sleep(self.retry_delay);
+				}
+			}
+		}
+	}
+
+	fn record(&mut self, input: HeldInput, owner: Option<&str>, now: Instant) {
+		// Keep the earliest time if this input is already down, so repeated
+		// presses cannot extend a continuous hold indefinitely.
+		let since = self
+			.held
+			.iter()
+			.filter(|h| h.input == input)
+			.map(|h| h.since)
+			.min()
+			.unwrap_or(now);
+		if !self
+			.held
+			.iter()
+			.any(|h| h.input == input && h.owner.as_deref() == owner)
+		{
+			self.held.push(Hold {
+				input,
+				owner: owner.map(str::to_owned),
+				since,
+			});
+		}
+	}
+
+	fn execute<F>(
+		&mut self,
+		tokens: &[Token],
+		owner: Option<&str>,
+		phase: Phase,
+		now: Instant,
+		exec: &mut F,
+	) -> Result<(), anyhow::Error>
+	where
+		F: FnMut(&Token) -> Result<(), anyhow::Error>,
+	{
+		if let Some(owner) = owner {
+			if phase == Phase::Up {
+				if let Some(i) = self.expired.iter().position(|o| o == owner) {
+					self.expired.remove(i);
+					// If the watchdog could not release something, try again now.
+					let remaining: Vec<HeldInput> = self
+						.held
+						.iter()
+						.filter(|h| h.owner.as_deref() == Some(owner))
+						.map(|h| h.input)
+						.collect();
+					if remaining.is_empty() {
+						return Ok(());
+					}
+				}
+			} else if phase == Phase::Down {
+				self.expired.retain(|o| o != owner);
+			}
+		}
+
+		let mut first_error: Option<anyhow::Error> = None;
+		for token in tokens {
+			let info = classify(token);
+			match info {
+				Some((input, Direction::Release)) => {
+					let others = self
+						.held
+						.iter()
+						.any(|h| h.input == input && owner.is_some() && h.owner.is_some() && h.owner.as_deref() != owner);
+					let mine = self
+						.held
+						.iter()
+						.any(|h| h.input == input && h.owner.as_deref() == owner);
+					if others && mine {
+						// Another control still holds the same input.
+						self.held
+							.retain(|h| !(h.input == input && h.owner.as_deref() == owner));
+						continue;
+					}
+					match self.send_release(input, exec) {
+						Ok(()) => self.held.retain(|h| h.input != input),
+						Err(error) => {
+							self.record(input, owner, now);
+							if first_error.is_none() {
+								first_error = Some(error);
+							}
+						}
+					}
+				}
+				_ => {
+					if let Some((input, Direction::Press)) = info {
+						// Record before sending: a failed call may still have injected input.
+						self.record(input, owner, now);
+					}
+					if let Err(error) = exec(token) {
+						log::error!("Failed to simulate input {token:?}: {error}");
+						if let Some((input, Direction::Click)) = info {
+							if self.send_release(input, exec).is_err() {
+								self.record(input, owner, now);
+							}
+						}
+						// Undo presses made by this sequence so a partial macro cannot
+						// leave a modifier or key held down.
+						for previous in tokens {
+							if let Some((input, Direction::Press)) = classify(previous) {
+								if self
+									.held
+									.iter()
+									.any(|h| h.input == input && h.owner.as_deref() == owner)
+								{
+									let shared = self.held.iter().any(|h| {
+										h.input == input && h.owner.as_deref() != owner
+									});
+									if shared || self.send_release(input, exec).is_ok() {
+										self.held.retain(|h| {
+											!(h.input == input && h.owner.as_deref() == owner)
+										});
+									}
+								}
+							}
+						}
+						return Err(error);
+					}
+				}
+			}
+		}
+		match first_error {
+			Some(error) => Err(error),
+			None => Ok(()),
+		}
+	}
+
+	/// Release tracked inputs matching the predicate. Failed releases stay tracked.
+	fn release_where<F, P>(&mut self, mut predicate: P, mark_expired: bool, exec: &mut F) -> Result<(), anyhow::Error>
+	where
+		F: FnMut(&Token) -> Result<(), anyhow::Error>,
+		P: FnMut(&Hold) -> bool,
+	{
+		let targets: Vec<Hold> = self
+			.held
+			.iter()
+			.filter(|h| predicate(h))
+			.cloned()
+			.rev()
+			.collect();
+		let mut first_error = None;
+		for hold in targets {
+			// An earlier iteration may already have released this input.
+			if !self
+				.held
+				.iter()
+				.any(|h| h.input == hold.input && h.owner == hold.owner)
+			{
+				continue;
+			}
+			let remaining_other = self.held.iter().any(|h| {
+				h.input == hold.input && h.owner != hold.owner && !predicate(h)
+			});
+			let result = if remaining_other {
+				Ok(())
+			} else {
+				self.send_release(hold.input, exec)
+			};
+			match result {
+				Ok(()) => {
+					self.held
+						.retain(|h| !(h.input == hold.input && h.owner == hold.owner));
+					if mark_expired && let Some(owner) = hold.owner {
+						if !self.expired.contains(&owner) {
+							self.expired.push(owner);
+						}
+					}
+				}
+				Err(error) => {
+					if first_error.is_none() {
+						first_error = Some(error);
+					}
+				}
+			}
+		}
+		match first_error {
+			Some(error) => Err(error),
+			None => Ok(()),
+		}
+	}
+
+	fn expire<F>(&mut self, now: Instant, exec: &mut F) -> Result<(), anyhow::Error>
+	where
+		F: FnMut(&Token) -> Result<(), anyhow::Error>,
+	{
+		let max = self.max_hold;
+		self.release_where(
+			|h| now.saturating_duration_since(h.since) >= max,
+			true,
+			exec,
+		)
+	}
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Phase {
+	Down,
+	Up,
+	Other,
+	ReleaseOwner,
+	ReleaseDevice,
+	Expire,
+}
+
+async fn execute_input(value: Option<String>) -> Result<(), anyhow::Error> {
+	run_input(value, None, Phase::Other).await
+}
+
+async fn run_input(
+	value: Option<String>,
+	owner: Option<String>,
+	phase: Phase,
+) -> Result<(), anyhow::Error> {
+	let cleanup = matches!(
+		phase,
+		Phase::ReleaseOwner | Phase::ReleaseDevice | Phase::Expire
+	);
+	let tokens: Vec<Token> = if cleanup {
+		Vec::new()
+	} else {
+		let Some(value) = value else {
+			return Ok(());
+		};
+		if value.trim().is_empty() {
+			if phase == Phase::Up {
+				if let Some(owner) = owner.as_ref() {
+					// Still release anything this control pressed.
+					if !tracker().held.iter().any(|h| h.owner.as_ref() == Some(owner)) {
+						tracker().expired.retain(|o| o != owner);
+						return Ok(());
+					}
+					return Box::pin(run_input(None, Some(owner.clone()), Phase::ReleaseOwner)).await;
+				}
+			}
+			return Ok(());
+		}
+		ron::from_str(&value)?
+	};
+
 	let mut enigo_guard = ENIGO.lock().await;
+	if cleanup {
+		let t = tracker();
+		if t.held.is_empty() {
+			return Ok(());
+		}
+	}
 	#[cfg(target_os = "linux")]
 	let runtime_handle = tokio::runtime::Handle::current();
-	std::thread::spawn(move || -> Result<(), anyhow::Error> {
+	let result = std::thread::spawn(move || -> Result<(), anyhow::Error> {
 		if enigo_guard.is_none() {
 			#[cfg(target_os = "linux")]
 			{
@@ -47,17 +369,83 @@ async fn execute_input(value: Option<String>) -> Result<(), anyhow::Error> {
 				enigo_guard.replace(Enigo::new(&Settings::default())?);
 			}
 		}
-		let enigo = enigo_guard.as_mut().unwrap();
-		let tokens: Vec<Token> = ron::from_str(&value)?;
-		for token in tokens {
-			enigo.execute(&token).unwrap();
+		let enigo = enigo_guard
+			.as_mut()
+			.ok_or_else(|| anyhow::anyhow!("Input simulation is not available"))?;
+		let mut t = tracker();
+		let mut exec = |token: &Token| enigo.execute(token).map_err(anyhow::Error::from);
+		match phase {
+			Phase::Expire => t.expire(Instant::now(), &mut exec),
+			Phase::ReleaseOwner => {
+				let owner = owner.as_deref();
+				t.release_where(|h| h.owner.as_deref() == owner, false, &mut exec)
+			}
+			Phase::ReleaseDevice => {
+				let prefix = format!("{}.", owner.as_deref().unwrap_or(""));
+				t.release_where(
+					|h| h.owner.as_ref().is_some_and(|o| o.starts_with(&prefix)),
+					false,
+					&mut exec,
+				)
+			}
+			_ => t.execute(&tokens, owner.as_deref(), phase, Instant::now(), &mut exec),
 		}
-		Ok(())
 	})
-	.join()
-	.unwrap_or(Ok(()))?;
+	.join();
 
-	Ok(())
+	let result = match result {
+		Ok(result) => result,
+		Err(_) => {
+			log::error!("Input simulation worker panicked");
+			Err(anyhow::anyhow!("Input simulation worker panicked"))
+		}
+	};
+	if !tracker().held.is_empty() {
+		start_watchdog();
+	}
+	result
+}
+
+async fn watchdog_loop<F, Fut>(poll: Duration, mut tick: F)
+where
+	F: FnMut() -> Fut,
+	Fut: std::future::Future<Output = ()>,
+{
+	let mut interval = tokio::time::interval(poll);
+	interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+	loop {
+		interval.tick().await;
+		tick().await;
+	}
+}
+
+fn start_watchdog() {
+	let Ok(handle) = tokio::runtime::Handle::try_current() else {
+		return;
+	};
+	WATCHDOG.call_once(|| {
+		handle.spawn(watchdog_loop(Duration::from_millis(200), || async {
+			let due = {
+				let t = tracker();
+				let now = Instant::now();
+				t.held
+					.iter()
+					.any(|h| now.saturating_duration_since(h.since) >= t.max_hold)
+			};
+			if due {
+				log::warn!("Releasing simulated input held for more than {} seconds", MAX_HOLD.as_secs());
+				if let Err(error) = run_input(None, None, Phase::Expire).await {
+					log::error!("Watchdog could not release simulated input: {error}");
+				}
+			}
+		}));
+	});
+}
+
+pub async fn release_device(device: &str) {
+	if let Err(error) = run_input(None, Some(device.to_owned()), Phase::ReleaseDevice).await {
+		log::error!("Failed to release inputs for disconnected device {device}: {error}");
+	}
 }
 
 #[derive(Serialize, Deserialize, Default, Clone)]
@@ -80,7 +468,7 @@ impl Action for InputSimulationAction {
 		instance: &Instance,
 		settings: &Self::Settings,
 	) -> OpenActionResult<()> {
-		if let Err(error) = execute_input(settings.down.clone()).await {
+		if let Err(error) = run_input(settings.down.clone(), Some(instance.instance_id.clone()), Phase::Down).await {
 			log::warn!("Failed to simulate input: {error}");
 			instance
 				.send_to_property_inspector(json!({ "error": error.to_string() }))
@@ -94,7 +482,7 @@ impl Action for InputSimulationAction {
 	}
 
 	async fn key_up(&self, instance: &Instance, settings: &Self::Settings) -> OpenActionResult<()> {
-		if let Err(error) = execute_input(settings.up.clone()).await {
+		if let Err(error) = run_input(settings.up.clone(), Some(instance.instance_id.clone()), Phase::Up).await {
 			log::warn!("Failed to simulate input: {error}");
 			instance
 				.send_to_property_inspector(json!({ "error": error.to_string() }))
@@ -103,6 +491,23 @@ impl Action for InputSimulationAction {
 			instance
 				.send_to_property_inspector(json!({ "error": Null }))
 				.await?;
+		}
+		Ok(())
+	}
+
+	async fn will_disappear(
+		&self,
+		instance: &Instance,
+		_settings: &Self::Settings,
+	) -> OpenActionResult<()> {
+		if let Err(error) = run_input(
+			None,
+			Some(instance.instance_id.clone()),
+			Phase::ReleaseOwner,
+		)
+		.await
+		{
+			log::error!("Failed to release input for hidden action: {error}");
 		}
 		Ok(())
 	}
@@ -148,5 +553,176 @@ impl Action for InputSimulationAction {
 			}
 		}
 		Ok(())
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use std::sync::{Arc, Mutex as StdMutex};
+
+	fn parse(s: &str) -> Vec<Token> {
+		ron::from_str(s).unwrap()
+	}
+
+	fn tracker_for_test() -> Tracker {
+		let mut t = Tracker::new(MAX_HOLD);
+		t.retry_delay = Duration::ZERO;
+		t
+	}
+
+	#[tokio::test]
+	async fn watchdog_releases_held_key_and_late_release_is_noop() {
+		let state = Arc::new(StdMutex::new((
+			Tracker::new(Duration::from_millis(40)),
+			Vec::<Token>::new(),
+		)));
+		let down = parse("[k(RightArrow,p)]");
+		let up = parse("[k(RightArrow,r)]");
+		{
+			let mut s = state.lock().unwrap();
+			let (t, log) = &mut *s;
+			t.execute(&down, Some("aim"), Phase::Down, Instant::now(), &mut |token| {
+				log.push(token.clone());
+				Ok(())
+			})
+			.unwrap();
+		}
+		let worker = state.clone();
+		let task = tokio::spawn(watchdog_loop(Duration::from_millis(10), move || {
+			let worker = worker.clone();
+			async move {
+				let mut s = worker.lock().unwrap();
+				let (t, log) = &mut *s;
+				t.expire(Instant::now(), &mut |token| {
+					log.push(token.clone());
+					Ok(())
+				})
+				.unwrap();
+			}
+		}));
+		tokio::time::timeout(Duration::from_secs(2), async {
+			loop {
+				if state.lock().unwrap().0.held.is_empty() {
+					break;
+				}
+				tokio::time::sleep(Duration::from_millis(10)).await;
+			}
+		})
+		.await
+		.expect("watchdog did not release the key");
+		task.abort();
+
+		let mut s = state.lock().unwrap();
+		let (t, log) = &mut *s;
+		let mut exec = |token: &Token| {
+			log.push(token.clone());
+			Ok(())
+		};
+		t.execute(&up, Some("aim"), Phase::Up, Instant::now(), &mut exec).unwrap();
+		assert_eq!(*log, vec![down[0].clone(), up[0].clone()]);
+
+		// A fresh press after the timeout works normally.
+		t.execute(&down, Some("aim"), Phase::Down, Instant::now(), &mut |token| {
+			log.push(token.clone());
+			Ok(())
+		})
+		.unwrap();
+		t.execute(&up, Some("aim"), Phase::Up, Instant::now(), &mut |token| {
+			log.push(token.clone());
+			Ok(())
+		})
+		.unwrap();
+		assert_eq!(log.len(), 4);
+		assert!(t.held.is_empty());
+	}
+
+	#[test]
+	fn watchdog_covers_mouse_and_raw_holds_without_extending_on_repeat() {
+		let mut t = tracker_for_test();
+		let start = Instant::now();
+		let mut log = Vec::new();
+		let mut exec = |token: &Token| {
+			log.push(token.clone());
+			Ok(())
+		};
+		let down = parse("[b(Left,p),r(30,p)]");
+		t.execute(&down, Some("a"), Phase::Down, start, &mut exec).unwrap();
+		t.execute(&down, Some("a"), Phase::Down, start + Duration::from_secs(9), &mut exec).unwrap();
+		t.expire(start + Duration::from_secs(9), &mut exec).unwrap();
+		assert_eq!(t.held.len(), 2);
+		t.expire(start + MAX_HOLD, &mut exec).unwrap();
+		assert!(t.held.is_empty());
+		assert_eq!(log.len(), 6);
+	}
+
+	#[test]
+	fn release_retries_transient_errors_and_failed_release_remains_tracked() {
+		let mut t = tracker_for_test();
+		let now = Instant::now();
+		let down = parse("[k(RightArrow,p)]");
+		let up = parse("[k(RightArrow,r)]");
+		t.execute(&down, Some("a"), Phase::Down, now, &mut |_| Ok(())).unwrap();
+
+		let mut attempts = 0;
+		t.execute(&up, Some("a"), Phase::Up, now, &mut |_| {
+			attempts += 1;
+			if attempts < 3 {
+				Err(anyhow::anyhow!("transient"))
+			} else {
+				Ok(())
+			}
+		})
+		.unwrap();
+		assert_eq!(attempts, 3);
+		assert!(t.held.is_empty());
+
+		t.execute(&down, Some("a"), Phase::Down, now, &mut |_| Ok(())).unwrap();
+		let mut failures = 0;
+		assert!(
+			t.execute(&up, Some("a"), Phase::Up, now, &mut |_| {
+				failures += 1;
+				Err(anyhow::anyhow!("blocked"))
+			})
+			.is_err()
+		);
+		assert_eq!(failures, RELEASE_ATTEMPTS);
+		assert_eq!(t.held.len(), 1);
+		t.expire(now + MAX_HOLD, &mut |_| Ok(())).unwrap();
+		assert!(t.held.is_empty());
+	}
+
+	#[test]
+	fn failed_macro_releases_modifiers_and_shared_keys_wait_for_last_owner() {
+		let mut t = tracker_for_test();
+		let now = Instant::now();
+		let mut log = Vec::new();
+		let macro_tokens = parse("[k(ctrl,p),k(uni('m'),c),k(ctrl,r)]");
+		let result = t.execute(&macro_tokens, Some("a"), Phase::Down, now, &mut |token| {
+			log.push(token.clone());
+			if matches!(token, Token::Key(Key::Unicode('m'), Direction::Click)) {
+				Err(anyhow::anyhow!("failed"))
+			} else {
+				Ok(())
+			}
+		});
+		assert!(result.is_err());
+		assert!(t.held.is_empty());
+		assert!(log.contains(&parse("[k(ctrl,r)]")[0]));
+
+		let down = parse("[k(RightArrow,p)]");
+		let up = parse("[k(RightArrow,r)]");
+		let mut events = Vec::new();
+		let mut exec = |token: &Token| {
+			events.push(token.clone());
+			Ok(())
+		};
+		t.execute(&down, Some("a"), Phase::Down, now, &mut exec).unwrap();
+		t.execute(&down, Some("b"), Phase::Down, now, &mut exec).unwrap();
+		t.execute(&up, Some("a"), Phase::Up, now, &mut exec).unwrap();
+		assert_eq!(t.held.len(), 1);
+		t.execute(&up, Some("b"), Phase::Up, now, &mut exec).unwrap();
+		assert!(t.held.is_empty());
+		assert_eq!(events.iter().filter(|e| **e == up[0]).count(), 1);
 	}
 }

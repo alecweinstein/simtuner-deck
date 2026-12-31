@@ -356,6 +356,9 @@ pub async fn initialise_plugin(path: path::PathBuf, spawner_tx: mpsc::Sender<Spa
 }
 
 pub async fn deactivate_plugin(app: &AppHandle, uuid: &str) -> Result<(), anyhow::Error> {
+	if uuid == "com.amansprojects.starterpack.sdPlugin" {
+		crate::events::outbound::keypad::release_plugin(uuid).await;
+	}
 	{
 		let mut namespaces = DEVICE_NAMESPACES.write().await;
 		if let Some((namespace, _)) = namespaces.clone().iter().find(|(_, plugin)| uuid == **plugin) {
@@ -403,6 +406,48 @@ pub async fn deactivate_plugins() {
 	}
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub enum BuiltinUpgrade {
+	/// The installed copy is current (or newer than the bundled one).
+	Keep,
+	/// Not installed, unreadable, or older: replace the whole folder.
+	Replace,
+	/// Same version, but some bundled file is missing or different on disk.
+	Refresh,
+}
+
+/// Decides how to install a builtin plugin bundled with Sim Deck over the copy in the plugins directory.
+pub fn builtin_upgrade(existing: Option<&semver::Version>, builtin: &semver::Version, bundled: &path::Path, installed: &path::Path) -> BuiltinUpgrade {
+	match existing {
+		None => BuiltinUpgrade::Replace,
+		Some(existing) if existing < builtin => BuiltinUpgrade::Replace,
+		Some(existing) if existing > builtin => BuiltinUpgrade::Keep,
+		Some(_) if bundled_files_differ(bundled, installed) => BuiltinUpgrade::Refresh,
+		Some(_) => BuiltinUpgrade::Keep,
+	}
+}
+
+/// Whether any file under `bundled` is missing from `installed` or has different contents.
+/// Extra files in `installed` (logs, caches a plugin writes next to itself) don't count.
+pub fn bundled_files_differ(bundled: &path::Path, installed: &path::Path) -> bool {
+	let Ok(entries) = fs::read_dir(bundled) else { return false };
+	for entry in entries.flatten() {
+		let target = installed.join(entry.file_name());
+		let differs = match entry.file_type() {
+			Ok(kind) if kind.is_dir() => bundled_files_differ(&entry.path(), &target),
+			Ok(_) => match (fs::metadata(entry.path()), fs::metadata(&target)) {
+				(Ok(a), Ok(b)) if a.len() == b.len() => fs::read(entry.path()).ok() != fs::read(&target).ok(),
+				_ => true,
+			},
+			Err(_) => true,
+		};
+		if differs {
+			return true;
+		}
+	}
+	false
+}
+
 /// Initialise plugins from the plugins directory.
 pub fn initialise_plugins() {
 	tokio::spawn(init_websocket_server());
@@ -417,23 +462,31 @@ pub fn initialise_plugins() {
 			if let Err(error) = (|| -> Result<(), anyhow::Error> {
 				let builtin_version = semver::Version::parse(&serde_json::from_slice::<manifest::PluginManifest>(&fs::read(entry.path().join("manifest.json"))?)?.version)?;
 				let existing_path = plugin_dir.join(entry.file_name());
-				if (|| -> Result<(), anyhow::Error> {
-					let existing_version = semver::Version::parse(&serde_json::from_slice::<manifest::PluginManifest>(&fs::read(existing_path.join("manifest.json"))?)?.version)?;
-					if existing_version < builtin_version {
-						Err(anyhow::anyhow!("builtin version is newer than existing version"))
-					} else {
-						Ok(())
-					}
+				let existing_version = (|| -> Result<semver::Version, anyhow::Error> {
+					Ok(semver::Version::parse(
+						&serde_json::from_slice::<manifest::PluginManifest>(&fs::read(existing_path.join("manifest.json"))?)?.version,
+					)?)
 				})()
-				.is_err()
-				{
-					if existing_path.exists() {
-						fs::rename(&existing_path, existing_path.with_extension("old"))?;
+				.ok();
+				match builtin_upgrade(existing_version.as_ref(), &builtin_version, &entry.path(), &existing_path) {
+					BuiltinUpgrade::Keep => {}
+					BuiltinUpgrade::Replace => {
+						if existing_path.exists() {
+							fs::rename(&existing_path, existing_path.with_extension("old"))?;
+						}
+						if crate::shared::copy_dir(entry.path(), &existing_path).is_err() && existing_path.with_extension("old").exists() {
+							let _ = fs::remove_dir_all(&existing_path);
+							fs::rename(existing_path.with_extension("old"), &existing_path)?;
+						}
+						let _ = fs::remove_dir_all(existing_path.with_extension("old"));
+						log::info!("Installed builtin plugin {} {}", entry.file_name().to_string_lossy(), builtin_version);
 					}
-					if crate::shared::copy_dir(entry.path(), &existing_path).is_err() && existing_path.with_extension("old").exists() {
-						fs::rename(existing_path.with_extension("old"), &existing_path)?;
+					BuiltinUpgrade::Refresh => {
+						// Same version but different files (a Sim Deck release changed a builtin without bumping its
+						// manifest): copy the bundled files over the installed ones, leaving anything else in place.
+						crate::shared::copy_dir(entry.path(), &existing_path)?;
+						log::info!("Refreshed builtin plugin {} {} from the bundled copy", entry.file_name().to_string_lossy(), builtin_version);
 					}
-					let _ = fs::remove_dir_all(existing_path.with_extension("old"));
 				}
 				Ok(())
 			})() {
@@ -554,6 +607,45 @@ async fn accept_connection(stream: TcpStream) {
 		Ok(event) => crate::events::register_plugin(event, socket).await,
 		Err(_) => {
 			let _ = crate::events::inbound::process_incoming_message(Ok(register_event), "", false).await;
+		}
+	}
+}
+
+#[cfg(test)]
+mod builtin_upgrade_tests {
+	use super::{BuiltinUpgrade, builtin_upgrade, bundled_files_differ};
+	use std::fs;
+
+	fn dir(name: &str, files: &[(&str, &str)]) -> std::path::PathBuf {
+		let root = std::env::temp_dir().join(format!("simdeck-builtin-{}-{name}", std::process::id()));
+		let _ = fs::remove_dir_all(&root);
+		for (path, body) in files {
+			let path = root.join(path);
+			fs::create_dir_all(path.parent().unwrap()).unwrap();
+			fs::write(path, body).unwrap();
+		}
+		root
+	}
+
+	#[test]
+	fn same_version_with_changed_files_is_refreshed() {
+		let v = |s: &str| semver::Version::parse(s).unwrap();
+		let bundled = dir("bundled", &[("manifest.json", "{}"), ("propertyInspector/inputSimulation.html", "new page")]);
+		let stale = dir("stale", &[("manifest.json", "{}"), ("propertyInspector/inputSimulation.html", "old")]);
+		let current = dir("current", &[("manifest.json", "{}"), ("propertyInspector/inputSimulation.html", "new page"), ("plugin.log", "x")]);
+		let missing_folder = dir("missing", &[("manifest.json", "{}")]);
+
+		assert_eq!(builtin_upgrade(Some(&v("2.14.2")), &v("2.14.2"), &bundled, &stale), BuiltinUpgrade::Refresh);
+		assert_eq!(builtin_upgrade(Some(&v("2.14.2")), &v("2.14.2"), &bundled, &missing_folder), BuiltinUpgrade::Refresh);
+		assert_eq!(builtin_upgrade(Some(&v("2.14.2")), &v("2.14.2"), &bundled, &current), BuiltinUpgrade::Keep);
+		assert_eq!(builtin_upgrade(Some(&v("1.7.2")), &v("1.7.3"), &bundled, &current), BuiltinUpgrade::Replace);
+		assert_eq!(builtin_upgrade(None, &v("1.7.3"), &bundled, &current), BuiltinUpgrade::Replace);
+		// A newer copy the user installed is never downgraded.
+		assert_eq!(builtin_upgrade(Some(&v("9.0.0")), &v("1.7.3"), &bundled, &stale), BuiltinUpgrade::Keep);
+		assert!(!bundled_files_differ(&bundled, &current));
+
+		for path in [bundled, stale, current, missing_folder] {
+			let _ = fs::remove_dir_all(path);
 		}
 	}
 }

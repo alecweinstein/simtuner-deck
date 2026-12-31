@@ -30,6 +30,7 @@ pub async fn will_appear(instance: &ActionInstance) -> Result<(), anyhow::Error>
 }
 
 pub async fn will_disappear(instance: &ActionInstance, clear_on_device: bool) -> Result<(), anyhow::Error> {
+	super::keypad::release_disappearing(instance).await;
 	send_to_plugin(
 		&instance.action.plugin,
 		&AppearEvent {

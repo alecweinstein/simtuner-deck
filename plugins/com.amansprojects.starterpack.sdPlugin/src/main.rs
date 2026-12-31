@@ -46,8 +46,9 @@ impl global_events::GlobalEventHandler for GlobalEventHandler {
 
 	async fn device_did_disconnect(
 		&self,
-		_event: global_events::DeviceDidDisconnectEvent,
+		event: global_events::DeviceDidDisconnectEvent,
 	) -> OpenActionResult<()> {
+		input_simulation::release_device(&event.device).await;
 		switch_profile::update_devices().await
 	}
 }

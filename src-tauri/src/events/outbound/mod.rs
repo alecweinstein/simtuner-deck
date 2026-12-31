@@ -12,13 +12,13 @@ pub mod will_appear;
 use futures::SinkExt;
 use serde::Serialize;
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 struct Coordinates {
 	row: u8,
 	column: u8,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 #[allow(non_snake_case)]
 struct GenericInstancePayload {
 	settings: serde_json::Value,
@@ -104,4 +104,15 @@ async fn send_to_property_inspector(context: &crate::shared::ActionContext, data
 	}
 
 	Ok(())
+}
+
+#[cfg(test)]
+pub(crate) async fn take_queued_for_test(plugin: &str) -> Vec<serde_json::Value> {
+	let mut queues = super::PLUGIN_QUEUES.write().await;
+	queues
+		.remove(plugin)
+		.unwrap_or_default()
+		.into_iter()
+		.map(|m| serde_json::from_str(m.to_text().unwrap()).unwrap())
+		.collect()
 }

@@ -12,6 +12,7 @@ pub fn init_power_events() {
 		while let Ok(event) = receiver.recv() {
 			match event {
 				PowerState::ScreenLocked => {
+					log::info!("Screen locked");
 					tauri::async_runtime::spawn(async {
 						if let Err(error) = crate::device_sleep::sleep_for_computer_lock().await {
 							log::error!("Failed to sleep devices due to screen lock: {error}");
@@ -19,6 +20,7 @@ pub fn init_power_events() {
 					});
 				}
 				PowerState::ScreenUnlocked => {
+					log::info!("Screen unlocked");
 					tauri::async_runtime::spawn(async {
 						if let Err(error) = crate::device_sleep::wake_from_computer_lock().await {
 							log::error!("Failed to wake devices due to screen unlock: {error}");
@@ -35,7 +37,10 @@ pub fn init_power_events() {
 						}
 					});
 				}
-				PowerState::Suspend | PowerState::Shutdown | PowerState::Unknown => {}
+				PowerState::Suspend | PowerState::Shutdown => {
+					tauri::async_runtime::spawn(crate::events::outbound::keypad::release_all());
+				}
+				PowerState::Unknown => {}
 			}
 		}
 	});
