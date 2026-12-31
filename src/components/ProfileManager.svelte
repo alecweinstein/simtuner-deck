@@ -189,24 +189,31 @@
 	}
 </script>
 
-<div class="select-profile-wrapper">
-	<span bind:this={measure} class="invisible fixed whitespace-pre pointer-events-none" aria-hidden="true"></span>
-	<select bind:value style:width="{selectWidth}px" aria-label={$t("profile_manager.label")}>
-		{#each Object.entries(folders).sort() as [id, profiles]}
-			{#if id && profiles.length}
-				<optgroup label={id}>
+<div class="sd-pill">
+	<svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true" class="text-neutral-400 shrink-0">
+		<path d="M2.5 5.2 8 2.5l5.5 2.7L8 7.9 2.5 5.2Z" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round" />
+		<path d="M2.5 8 8 10.7 13.5 8" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
+		<path d="M2.5 10.8 8 13.5l5.5-2.7" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" opacity="0.6" />
+	</svg>
+	<div class="select-profile-wrapper">
+		<span bind:this={measure} class="invisible fixed whitespace-pre pointer-events-none text-[13px] font-medium" aria-hidden="true"></span>
+		<select bind:value style:width="{selectWidth}px" aria-label={$t("profile_manager.label")}>
+			{#each Object.entries(folders).sort() as [id, profiles]}
+				{#if id && profiles.length}
+					<optgroup label={id}>
+						{#each profiles.sort() as profile}
+							<option value={profile}>{profile.split("/")[1]}</option>
+						{/each}
+					</optgroup>
+				{:else}
 					{#each profiles.sort() as profile}
-						<option value={profile}>{profile.split("/")[1]}</option>
+						<option value={profile}>{profile}</option>
 					{/each}
-				</optgroup>
-			{:else}
-				{#each profiles.sort() as profile}
-					<option value={profile}>{profile}</option>
-				{/each}
-			{/if}
-		{/each}
-		<option value="opendeck_edit_profiles">{$t("profile_manager.edit")}</option>
-	</select>
+				{/if}
+			{/each}
+			<option value="opendeck_edit_profiles">{$t("profile_manager.edit")}</option>
+		</select>
+	</div>
 </div>
 
 <svelte:window
@@ -220,99 +227,123 @@
 />
 
 <Popup show={showPopup} label="{device.name} {$t('profile_manager.profiles')}">
-	<button class="mr-1 float-right text-xl text-neutral-300" on:click={() => (showPopup = false)} aria-label={$t("settings.close")}>✕</button>
-	<h2 class="text-xl font-semibold text-neutral-300">{device.name}</h2>
+	<button class="sd-close float-right" on:click={() => (showPopup = false)} aria-label={$t("settings.close")}
+		><svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"
+			><path d="M2.5 2.5l7 7M9.5 2.5l-7 7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" /></svg
+		></button
+	>
+	<div class="mx-auto max-w-3xl">
+		<div class="mx-1 mb-4">
+			<p class="sd-eyebrow">{$t("profile_manager.profiles")}</p>
+			<h2 class="sd-heading mt-1">{device.name}</h2>
+		</div>
 
-	<div class="flex flex-row mt-2 mb-1">
-		<input
-			bind:this={nameInput}
-			pattern="[a-zA-Z0-9_ ]+(\/[a-zA-Z0-9_ ]+)?"
-			class="grow p-2 text-neutral-300 invalid:text-red-400 bg-neutral-700 border-l border-y border-neutral-600 rounded-l-lg"
-			placeholder={$t("profile_manager.create.placeholder")}
-			aria-label={$t("profile_manager.create.label")}
-		/>
+		<div class="flex flex-row mt-2 mb-3 mx-1">
+			<input
+				bind:this={nameInput}
+				pattern="[a-zA-Z0-9_ ]+(\/[a-zA-Z0-9_ ]+)?"
+				class="sd-field grow h-10 px-3 text-[13px] invalid:text-red-400 rounded-r-none!"
+				placeholder={$t("profile_manager.create.placeholder")}
+				aria-label={$t("profile_manager.create.label")}
+			/>
 
-		<button
-			on:click={async () => {
-				if (!nameInput.checkValidity() || !nameInput.value) return;
-				await setProfile(nameInput.value);
-				value = nameInput.value;
-				nameInput.value = "";
-				showPopup = false;
-			}}
-			class="px-4 text-neutral-300 bg-neutral-900 hover:bg-neutral-800 transition-colors border-r border-y border-neutral-600 rounded-r-lg"
-		>
-			{$t("profile_manager.create")}
-		</button>
+			<button
+				on:click={async () => {
+					if (!nameInput.checkValidity() || !nameInput.value) return;
+					await setProfile(nameInput.value);
+					value = nameInput.value;
+					nameInput.value = "";
+					showPopup = false;
+				}}
+				class="sd-btn-primary h-10 px-5 text-[13px] rounded-l-none!"
+			>
+				{$t("profile_manager.create")}
+			</button>
 
-		<button
-			class="ml-2 px-4 flex items-center text-neutral-300 bg-neutral-900 hover:bg-neutral-800 transition-colors border border-neutral-600 rounded-lg"
-			on:click={() => (showApplicationManager = true)}
-			aria-label={$t("profile_manager.application_profiles")}
-		>
-			<Browsers size={24} />
-		</button>
-	</div>
+			<button
+				class="sd-btn ml-2 h-10! w-10 px-0!"
+				on:click={() => (showApplicationManager = true)}
+				title={$t("profile_manager.application_profiles")}
+				aria-label={$t("profile_manager.application_profiles")}
+			>
+				<Browsers size={19} class="text-neutral-300" />
+			</button>
+		</div>
 
-	<div class="divide-y divide-neutral-500!">
-		{#each Object.entries(folders).sort() as [id, profiles]}
-			{#if id && profiles.length}
-				<h4 class="py-2 font-bold text-lg text-neutral-300">{id}</h4>
-			{/if}
-			{#each profiles.sort() as profile}
-				<div class="flex flex-row items-center py-2 space-x-2" class:ml-6={id} class:pl-2={id}>
-					<input
-						type="radio"
-						bind:group={value}
-						value={profile}
-						disabled={renamingProfile == profile}
-						id={`profile-${encodeURIComponent(profile)}`}
-						aria-label={id ? profile.split("/")[1] : profile}
-					/>
-					{#if profile == renamingProfile}
-						<!-- prettier-ignore -->
+		<div class="sd-card mx-1 px-1 divide-y divide-white/[0.05]!">
+			{#each Object.entries(folders).sort() as [id, profiles]}
+				{#if id && profiles.length}
+					<h4 class="px-3 pt-3 pb-2 sd-eyebrow text-neutral-400!">{id}</h4>
+				{/if}
+				{#each profiles.sort() as profile}
+					<div
+						class="sd-profile-row flex flex-row items-center h-12 px-3 space-x-3 rounded-lg [&>button]:grid [&>button]:place-items-center [&>button]:w-8 [&>button]:h-8 [&>button]:rounded-lg [&>button:hover]:bg-white/[0.07]"
+						class:ml-6={id}
+						class:pl-2={id}
+						class:sd-profile-active={profile == value}
+					>
 						<input
+							type="radio"
+							bind:group={value}
+							value={profile}
+							disabled={renamingProfile == profile}
+							id={`profile-${encodeURIComponent(profile)}`}
+							aria-label={id ? profile.split("/")[1] : profile}
+						/>
+						{#if profile == renamingProfile}
+							<!-- prettier-ignore -->
+							<input
 							bind:this={renameInput}
 							bind:value={newId}
 							pattern="[a-zA-Z0-9_ ]+(\/[a-zA-Z0-9_ ]+)?"
-							class="grow px-2 py-1 text-neutral-300 invalid:text-red-400 bg-neutral-700 rounded"
+							class="sd-field grow h-8 px-2.5 text-[13px] invalid:text-red-400"
 							placeholder='Profile name or "folder/name"'
 							on:keydown={(e) => {
 								if (e.key === "Enter") saveRenamedProfile(profile);
 							}}
 						/>
-						<button on:click={() => saveRenamedProfile(profile)} title={$t("profile_manager.save")} aria-label={$t("profile_manager.save")}>
-							<FloppyDisk size="20" class="text-green-500" />
-						</button>
-					{:else}
-						<label class="grow text-neutral-400" for={`profile-${encodeURIComponent(profile)}`}>{id ? profile.split("/")[1] : profile}</label>
-						<button on:click={() => duplicateProfile(profile)} title={$t("profile_manager.duplicate")} aria-label={$t("profile_manager.duplicate")}>
-							<Copy size="20" class="text-neutral-400" />
-						</button>
-						{#if profile != value}
-							<button on:click={() => (renamingProfile = newId = profile)} title={$t("profile_manager.rename")} aria-label={$t("profile_manager.rename")}>
-								<Pencil size="20" class="text-neutral-400" />
+							<button on:click={() => saveRenamedProfile(profile)} title={$t("profile_manager.save")} aria-label={$t("profile_manager.save")}>
+								<FloppyDisk size="18" class="text-sd-accent" />
 							</button>
-							<button on:click={() => deleteProfile(profile)} title={$t("profile_manager.delete")} aria-label={$t("profile_manager.delete")}>
-								<Trash size="20" class="text-neutral-400" />
+						{:else}
+							<label class="grow text-[13.5px] text-neutral-300 cursor-pointer" for={`profile-${encodeURIComponent(profile)}`}
+								>{id ? profile.split("/")[1] : profile}</label
+							>
+							<button on:click={() => duplicateProfile(profile)} title={$t("profile_manager.duplicate")} aria-label={$t("profile_manager.duplicate")}>
+								<Copy size="17" class="text-neutral-400" />
 							</button>
+							{#if profile != value}
+								<button on:click={() => (renamingProfile = newId = profile)} title={$t("profile_manager.rename")} aria-label={$t("profile_manager.rename")}>
+									<Pencil size="17" class="text-neutral-400" />
+								</button>
+								<button on:click={() => deleteProfile(profile)} title={$t("profile_manager.delete")} aria-label={$t("profile_manager.delete")}>
+									<Trash size="17" class="text-neutral-400" />
+								</button>
+							{/if}
 						{/if}
-					{/if}
-				</div>
+					</div>
+				{/each}
 			{/each}
-		{/each}
+		</div>
 	</div>
 </Popup>
 
 <Popup show={showApplicationManager} label={$t("profile_manager.application_profiles")}>
 	<svelte:fragment slot="header">
-		<button class="mr-1 float-right text-xl text-neutral-300" on:click={() => (showApplicationManager = false)} aria-label={$t("settings.close")}>✕</button>
-		<h2 class="text-xl font-semibold text-neutral-300">{device.name}</h2>
-		<span class="text-sm text-neutral-400">{$t("profile_manager.application_profiles.hint.1")}</span>
-		<span class="text-sm text-neutral-400">{$t("profile_manager.application_profiles.hint.2")}</span>
+		<button class="sd-close float-right" on:click={() => (showApplicationManager = false)} aria-label={$t("settings.close")}
+			><svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"
+				><path d="M2.5 2.5l7 7M9.5 2.5l-7 7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" /></svg
+			></button
+		>
+		<p class="sd-eyebrow mx-1">{$t("profile_manager.application_profiles")}</p>
+		<h2 class="sd-heading mx-1 mt-1">{device.name}</h2>
+		<p class="mx-1 mt-1.5 mb-3 text-[12.5px] text-neutral-500">
+			<span>{$t("profile_manager.application_profiles.hint.1")}</span>
+			<span>{$t("profile_manager.application_profiles.hint.2")}</span>
+		</p>
 	</svelte:fragment>
 
-	<table class="w-full text-neutral-300 divide-y divide-neutral-500!">
+	<table class="w-full text-[13px] text-neutral-300 divide-y divide-white/[0.06]!">
 		{#each Object.entries(applicationProfiles).sort( (a, b) => (a[0] == "opendeck_default" ? -1 : b[0] == "opendeck_default" ? 1 : a[0].localeCompare(b[0])), ) as [appName, devices]}
 			{#if devices[device.id]}
 				<tr class="h-12">
@@ -383,3 +414,19 @@
 		</tr>
 	</table>
 </Popup>
+
+<style>
+	.sd-profile-row {
+		transition: background-color 120ms var(--sd-ease);
+	}
+	.sd-profile-row:hover {
+		background: rgb(255 255 255 / 0.03);
+	}
+	.sd-profile-active {
+		background: rgb(34 226 126 / 0.06);
+	}
+	.sd-profile-active label {
+		color: var(--color-neutral-50);
+		font-weight: 600;
+	}
+</style>

@@ -114,30 +114,64 @@ pub async fn backup_config_directory(app: AppHandle) -> Result<bool, Error> {
 	};
 	let _ = std::fs::remove_file(&path);
 
-	let temp_path = path.with_extension("zip.part");
-	let file = File::create(&temp_path)?;
-
-	let mut skip_paths = vec![temp_path.clone()];
 	let config_dir = config_dir();
+	let skip_paths = builtin_plugin_names(&app).iter().map(|name| config_dir.join("plugins").join(name)).collect::<Vec<_>>();
+	write_config_zip(&config_dir, &path, &skip_paths)?;
 
-	if let Some(builtin_plugins) = app
-		.path()
+	Ok(true)
+}
+
+/// Folder names of the plugins bundled with the app (resources/plugins).
+fn builtin_plugin_names(app: &AppHandle) -> Vec<std::ffi::OsString> {
+	app.path()
 		.resolve("plugins", tauri::path::BaseDirectory::Resource)
 		.ok()
 		.and_then(|p| read_dir(p).ok())
-		.map(|e| e.into_iter().flatten().map(|x| config_dir.join("plugins").join(x.file_name())).collect::<Vec<_>>())
-	{
-		skip_paths.extend(builtin_plugins);
-	};
+		.map(|e| e.into_iter().flatten().map(|x| x.file_name()).collect::<Vec<_>>())
+		.unwrap_or_default()
+}
+
+/// Zips the config directory (minus `skip_paths`) to `path`, via a `.zip.part` file.
+fn write_config_zip(config_dir: &Path, path: &Path, skip_paths: &[PathBuf]) -> Result<(), Error> {
+	let temp_path = path.with_extension("zip.part");
+	let file = File::create(&temp_path)?;
+	let mut skip_paths = skip_paths.to_vec();
+	skip_paths.push(temp_path.clone());
 
 	let mut zip = ZipWriter::new(file);
 	let options = FileOptions::default().compression_method(zip::CompressionMethod::Deflated);
-	add_dir_to_zip(&mut zip, &config_dir, &config_dir, options, &skip_paths)?;
+	add_dir_to_zip(&mut zip, config_dir, config_dir, options, &skip_paths)?;
 	zip.finish().map_err(anyhow::Error::from)?;
 
 	std::fs::rename(temp_path, path)?;
+	Ok(())
+}
 
-	Ok(true)
+/// Settings → Reset to defaults. Backs the config directory up to
+/// golfdeck-backups/reset-<timestamp>.zip (restorable with Restore config),
+/// stops the plugins, deletes the chosen scope (see crate::reset) and
+/// restarts; on restart the bundled pages are seeded again as on a fresh
+/// install. Nothing is deleted if the backup fails.
+#[command]
+pub async fn reset_to_defaults(app: AppHandle, scope: crate::reset::ResetScope) -> Result<(), Error> {
+	let config_dir = config_dir();
+	let builtins = builtin_plugin_names(&app);
+	let backups = config_dir.join(crate::reset::BACKUP_DIR);
+	std::fs::create_dir_all(&backups)?;
+	let backup = backups.join(format!("reset-{}.zip", chrono::Local::now().format("%Y%m%d-%H%M%S")));
+	write_config_zip(&config_dir, &backup, &crate::reset::backup_skip_paths(&config_dir, &builtins))?;
+	log::info!("Reset to defaults ({scope:?}): backup saved to {}", backup.display());
+
+	#[cfg(windows)]
+	crate::plugins::deactivate_plugins().await;
+
+	let (removed, failed) = crate::reset::apply_reset(&config_dir, scope, &builtins);
+	log::info!("Reset to defaults ({scope:?}): removed {} item(s)", removed.len());
+	for (path, error) in &failed {
+		log::warn!("Reset to defaults: could not remove {}: {error}", path.display());
+	}
+
+	crate::shared::restart(&app);
 }
 
 #[command]
