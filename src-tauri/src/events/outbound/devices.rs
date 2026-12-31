@@ -49,6 +49,17 @@ struct SetImageEvent {
 }
 
 pub async fn update_image(context: crate::shared::Context, image: Option<String>) -> Result<(), anyhow::Error> {
+	// Remember what the page wants on this key, so a replugged deck can be redrawn without the window.
+	crate::replug::IMAGES.remember(&context, image.as_deref());
+	// Device Test owns the screen: drop what the profile wants to draw.
+	if crate::device_test::screen_is_owned(&context.device) {
+		return Ok(());
+	}
+	update_image_unchecked(context, image).await
+}
+
+/// Draws on the device without the Device Test gate (the test's own images).
+pub async fn update_image_unchecked(context: crate::shared::Context, image: Option<String>) -> Result<(), anyhow::Error> {
 	if let Some(plugin) = DEVICE_NAMESPACES.read().await.get(&context.device[..2]) {
 		let image = match (context.controller.as_str(), image) {
 			("Encoder", Some(img)) => Some(to_encoder_jpeg_data_uri(&context, &img).await?),
@@ -87,6 +98,15 @@ async fn to_encoder_jpeg_data_uri(context: &crate::shared::Context, image: &str)
 }
 
 pub async fn clear_screen(device: String) -> Result<(), anyhow::Error> {
+	crate::replug::IMAGES.forget_device(&device);
+	if crate::device_test::screen_is_owned(&device) {
+		return Ok(());
+	}
+	clear_screen_unchecked(device).await
+}
+
+/// Clears the device without the Device Test gate.
+pub async fn clear_screen_unchecked(device: String) -> Result<(), anyhow::Error> {
 	if let Some(plugin) = DEVICE_NAMESPACES.read().await.get(&device[..2]) {
 		send_to_plugin(
 			plugin,

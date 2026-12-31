@@ -64,16 +64,20 @@
 	}}
 />
 
-<div class="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 p-2 text-neutral-300 bg-neutral-700 border border-neutral-600 rounded-lg z-10">
-	<div class="flex flex-row">
+<div class="sd-glass sd-pop sd-editor fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 p-3 text-[13px] text-neutral-300 rounded-2xl z-10">
+	<div class="flex flex-row items-center gap-2 mb-1">
 		<div class="select-wrapper m-1 w-full">
-			<select class="w-full bg-neutral-600! border-neutral-500!" bind:value={state} aria-label={$t("instance_editor.state")}>
+			<select class="w-full" bind:value={state} aria-label={$t("instance_editor.state")}>
 				{#each instance.states as _, i}
 					<option value={i}>{$t("instance_editor.state.n", { n: i + 1 })}</option>
 				{/each}
 			</select>
 		</div>
-		<button class="ml-2 mr-1 float-right text-xl text-neutral-300" on:click={() => (showEditor = false)} aria-label={$t("settings.close")}>✕</button>
+		<button class="sd-close ml-2 shrink-0" on:click={() => (showEditor = false)} aria-label={$t("settings.close")}
+			><svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"
+				><path d="M2.5 2.5l7 7M9.5 2.5l-7 7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" /></svg
+			></button
+		>
 	</div>
 	<div class="flex flex-row mx-1">
 		<div class="flex flex-col justify-center items-center mt-2 mb-1">
@@ -99,17 +103,17 @@
 			>
 				<canvas
 					bind:this={canvas}
-					class="bg-black border border-neutral-600 rounded-xl cursor-pointer"
+					class="sd-editor-preview bg-black rounded-[22px] cursor-pointer"
 					width={144}
 					height={144}
 					style={`transform: scale(${128 / 144}); margin: ${(128 - 144) / 2}px;`}
 					aria-label={$t("instance_editor.image.n", { n: state + 1 })}
 				/>
 			</button>
-			<div class="flex flex-row items-center justify-center mt-1 space-x-1 text-neutral-300">
+			<div class="flex flex-row items-center justify-center mt-2 space-x-1 text-neutral-300">
 				<button
 					on:click={() => adjustImageScale(-10)}
-					class="w-6 h-6 text-sm bg-neutral-600 hover:bg-neutral-500 transition-colors border border-neutral-500 rounded-md"
+					class="sd-btn w-7 h-7! px-0! text-sm rounded-md!"
 					title={$t("instance_editor.image.scale.decrease")}
 					aria-label={$t("instance_editor.image.scale.decrease")}
 				>
@@ -120,7 +124,7 @@
 				</span>
 				<button
 					on:click={() => adjustImageScale(10)}
-					class="w-6 h-6 text-sm bg-neutral-600 hover:bg-neutral-500 transition-colors border border-neutral-500 rounded-md"
+					class="sd-btn w-7 h-7! px-0! text-sm rounded-md!"
 					title={$t("instance_editor.image.scale.increase")}
 					aria-label={$t("instance_editor.image.scale.increase")}
 				>
@@ -141,7 +145,7 @@
 				on:mouseleave={() => {
 					if (navigator.userAgent.toLowerCase().includes("mac")) backgroundColourInput.className = "absolute invisible w-0 h-0";
 				}}
-				class="mt-1 px-0.5 text-sm text-neutral-300 bg-neutral-600 hover:bg-neutral-500 transition-colors border border-neutral-500 rounded-lg"
+				class="sd-btn mt-1.5 w-full h-7! text-[12px]!"
 			>
 				{$t("instance_editor.background")}
 				<input bind:this={backgroundColourInput} type="color" bind:value={instance.states[state].background_colour} class="absolute invisible w-0 h-0" />
@@ -160,7 +164,7 @@
 				on:mouseleave={() => {
 					if (navigator.userAgent.toLowerCase().includes("mac")) solidColourInput.className = "absolute invisible w-0 h-0";
 				}}
-				class="mt-1 px-0.5 text-sm text-neutral-300 bg-neutral-600 hover:bg-neutral-500 transition-colors border border-neutral-500 rounded-lg"
+				class="sd-btn mt-1.5 w-full h-7! text-[12px]!"
 			>
 				{$t("instance_editor.solid_colour")}
 				<input
@@ -203,28 +207,23 @@
 			}}
 		/>
 
-		<div class="flex flex-col justify-center pl-4 pr-2 pt-4 pb-2 space-y-2">
+		<div class="flex flex-col justify-center pl-5 pr-2 pt-3 pb-2 space-y-2.5 [&_label]:text-neutral-400">
 			<div class="flex flex-row items-center space-x-2">
 				<label for="editor-text">{$t("instance_editor.text")}</label>
 				<textarea
 					bind:value={instance.states[state].text_override}
 					placeholder={instance.states[state].text}
 					rows="1"
-					class="w-full px-1 text-neutral-300 bg-neutral-600 border border-neutral-500 rounded-lg resize-none"
+					class="sd-field w-full px-2 py-1 resize-none"
 					id="editor-text"
 				/>
 			</div>
 			<div class="flex flex-row items-center">
 				<label for="editor-colour" class="mr-2">{$t("instance_editor.colour")}</label>
-				<input
-					type="color"
-					bind:value={instance.states[state].colour}
-					class="mr-2 px-0.5 bg-neutral-600 border border-neutral-500 rounded-lg"
-					id="editor-colour"
-				/>
+				<input type="color" bind:value={instance.states[state].colour} class="mr-3 bg-neutral-800 border border-white/15" id="editor-colour" />
 				<label for="editor-show" class="mr-2">{$t("instance_editor.show")}</label>
 				<input type="checkbox" bind:checked={instance.states[state].show} class="mr-4 mt-1 scale-125" id="editor-show" />
-				<select bind:value={instance.states[state].alignment} class="px-1! py-0.5!" aria-label={$t("instance_editor.alignment")}>
+				<select bind:value={instance.states[state].alignment} class="sd-field px-2! py-1!" aria-label={$t("instance_editor.alignment")}>
 					<option value="top">{$t("instance_editor.alignment.top")}</option>
 					<option value="middle">{$t("instance_editor.alignment.middle")}</option>
 					<option value="bottom">{$t("instance_editor.alignment.bottom")}</option>
@@ -232,19 +231,9 @@
 			</div>
 			<div class="flex flex-row items-center">
 				<label for="editor-stroke" class="mr-2">{$t("instance_editor.stroke")}</label>
-				<input
-					type="color"
-					bind:value={instance.states[state].stroke_colour}
-					class="mr-2 px-0.5 bg-neutral-600 border border-neutral-500 rounded-lg"
-					id="editor-stroke"
-				/>
+				<input type="color" bind:value={instance.states[state].stroke_colour} class="mr-3 bg-neutral-800 border border-white/15" id="editor-stroke" />
 				<label for="editor-outline" class="mr-2">{$t("instance_editor.outline")}</label>
-				<input
-					type="number"
-					bind:value={instance.states[state].stroke_size}
-					class="px-0.5 w-14 text-neutral-300 bg-neutral-600 border border-neutral-500 rounded-lg"
-					id="editor-outline"
-				/>
+				<input type="number" bind:value={instance.states[state].stroke_size} class="sd-field px-1.5 py-0.5 w-14" id="editor-outline" />
 			</div>
 			<div class="flex flex-row items-center">
 				<label for="editor-font" class="mr-2">{$t("instance_editor.font")}</label>
@@ -252,7 +241,7 @@
 					list="families"
 					bind:value={instance.states[state].family}
 					placeholder={$t("instance_editor.font.placeholder")}
-					class="w-full px-1 text-neutral-300 bg-neutral-600 border border-neutral-500 rounded-lg"
+					class="sd-field w-full px-2 py-1"
 					id="editor-font"
 				/>
 				<datalist id="families">
@@ -291,13 +280,21 @@
 				<label for="editor-underline" class="mr-3 underline">U</label>
 				<input type="checkbox" bind:checked={instance.states[state].underline} class="mr-4 mt-1 scale-125" id="editor-underline" />
 				<label for="editor-size" class="mr-2">{$t("instance_editor.font.size")}</label>
-				<input
-					type="number"
-					bind:value={instance.states[state].size}
-					class="px-0.5 w-14 text-neutral-300 bg-neutral-600 border border-neutral-500 rounded-lg"
-					id="editor-size"
-				/>
+				<input type="number" bind:value={instance.states[state].size} class="sd-field px-1.5 py-0.5 w-14" id="editor-size" />
 			</div>
 		</div>
 	</div>
 </div>
+
+<style>
+	.sd-editor {
+		min-width: 520px;
+	}
+	.sd-editor-preview {
+		border: 3px solid #23262b;
+		box-shadow:
+			inset 0 0 0 1px rgb(255 255 255 / 0.05),
+			0 10px 22px -8px rgb(0 0 0 / 0.9),
+			0 0 0 1px rgb(0 0 0 / 0.6);
+	}
+</style>

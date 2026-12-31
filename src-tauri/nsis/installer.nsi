@@ -357,6 +357,15 @@ Function PageLeaveReinstall
       ReadRegStr $R1 SHCTX "${UNINSTKEY}" "UninstallString"
       ${IfThen} $UpdateMode = 1 ${|} StrCpy $R1 "$R1 /UPDATE" ${|} ; append /UPDATE
       ${IfThen} $PassiveMode = 1 ${|} StrCpy $R1 "$R1 /P" ${|} ; append /P
+      ; Sim Deck 2.16.3: installing a newer (or older) version over the current one only swaps the
+      ; program files. Run the old uninstaller in update mode, without its pages: it then never deletes
+      ; app data (%APPDATA%\com.simtuner.deck: pages, key images, settings, licence) and never shows
+      ; the "Delete the application data" box mid-update. Uninstalling the same version stays a real,
+      ; interactive uninstall.
+      ${If} $R0 <> 0
+        ${IfThen} $UpdateMode <> 1 ${|} StrCpy $R1 "$R1 /UPDATE" ${|}
+        ${IfThen} $PassiveMode <> 1 ${|} StrCpy $R1 "$R1 /P" ${|}
+      ${EndIf}
       StrCpy $R1 "$R1 _?=$4" ; append uninstall directory
       ExecWait '$R1' $0
     ${EndIf}

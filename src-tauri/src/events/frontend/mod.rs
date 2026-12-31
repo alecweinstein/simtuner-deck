@@ -1,8 +1,11 @@
+mod instance_swap;
 pub mod instances;
+mod preset_states;
 pub mod plugins;
 pub mod profiles;
 pub mod property_inspector;
 pub mod settings;
+pub mod updates;
 
 use crate::shared::{CATEGORIES, Category, DEVICES, DeviceInfo};
 
