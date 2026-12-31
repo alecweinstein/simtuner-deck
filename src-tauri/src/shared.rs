@@ -494,8 +494,78 @@ pub static CATEGORIES: LazyLock<RwLock<HashMap<String, Category>>> = LazyLock::n
 					}
 				))
 				.unwrap(),
+				serde_json::from_value(serde_json::json!(
+					{
+						"name": "Link to Sim",
+						"icon": "opendeck/link-sim.png",
+						"plugin": "opendeck",
+						"uuid": "simdeck.linksim",
+						"tooltip": "Put this on a sim page. Click into the sim, then press it: Sim Deck remembers that window and brings it to the front before each command. If Sim Deck is in front, press it and click into the sim within 3 seconds. Hold 2 s to unlink.",
+						"controllers": [ "Keypad" ],
+						"states": [ { "image": "opendeck/link-sim.png" } ],
+						"supported_in_multi_actions": false
+					}
+				))
+				.unwrap(),
 			],
 		},
 	);
 	RwLock::new(hashmap)
 });
+
+/// Name shown for a deck in the app UI. Sim Deck works with a variety of compatible 15-key decks,
+/// so decks of the device plugin namespace "99" are shown as "Sim Deck" whatever brand name the
+/// plugin registers them under. The registered name in DEVICES is left unchanged, because device
+/// matching (Golf Deck detection, photo layout) still uses it.
+pub fn display_device_name(id: &str, name: &str) -> String {
+	if id.starts_with("99-") { "Sim Deck".to_owned() } else { name.to_owned() }
+}
+
+/// Copy of the registered devices with display names, for the UI.
+pub fn devices_for_ui() -> std::collections::HashMap<String, DeviceInfo> {
+	DEVICES
+		.iter()
+		.map(|d| {
+			let mut info = d.value().clone();
+			info.name = display_device_name(&info.id, &info.name);
+			(d.key().clone(), info)
+		})
+		.collect()
+}
+
+#[cfg(test)]
+mod display_name_tests {
+	use super::*;
+
+	#[test]
+	fn decks_of_the_device_plugin_are_shown_as_sim_deck_whatever_the_brand() {
+		for registered in [
+			"Sim Deck",
+			"Ajazz AKP153",
+			"Ajazz AKP153E",
+			"Ajazz AKP153E (rev. 2)",
+			"Ajazz AKP153R",
+			"Ajazz AKP153R (rev. 2)",
+			"Soomfon Stream Controller",
+			"Mirabox HSV293S",
+			"Some New Clone",
+		] {
+			let shown = display_device_name("99-470B03783E09", registered);
+			assert_eq!(shown, "Sim Deck", "{registered}");
+			let lower = shown.to_lowercase();
+			assert!(!lower.contains("ajazz") && !lower.contains("soomfon"));
+		}
+	}
+
+	#[test]
+	fn other_devices_keep_their_name_and_detection_still_uses_the_registered_name() {
+		assert_eq!(display_device_name("SD-123", "Stream Deck MK.2"), "Stream Deck MK.2");
+		// Golf Deck detection still excludes the AKP153R by its registered name.
+		let r = |name: &str| DeviceInfo { id: "99-X1".into(), plugin: String::new(), name: name.into(), rows: 3, columns: 6, encoders: 0, touchpoints: 0, infobars: 0, r#type: 0 };
+		assert!(crate::golfdeck::is_golf_deck(&r("Soomfon Stream Controller")));
+		assert!(crate::golfdeck::is_golf_deck(&r("Sim Deck")));
+		assert!(!crate::golfdeck::is_golf_deck(&r("Ajazz AKP153R")));
+		assert_eq!(crate::idle_photos::geometry_for("Soomfon Stream Controller", 3, 6).id, "soomfon");
+		assert_eq!(crate::idle_photos::geometry_for("Sim Deck", 3, 6).id, crate::idle_photos::AKP153.id);
+	}
+}

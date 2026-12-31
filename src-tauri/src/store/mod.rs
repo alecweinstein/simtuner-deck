@@ -131,12 +131,26 @@ pub struct Settings {
 	pub brightness: u8,
 	pub sleep_timeout_minutes: u16,
 	pub sleep_when_computer_locked: bool,
+	/// Sim Deck 2.16.9: what an idle deck shows: "sleep" (keys off) or "screensaver".
+	pub idle_mode: String,
+	/// Sim Deck 2.16.9: photo slideshow: seconds each photo is shown (10, 30, 60 or 300).
+	pub idle_photo_seconds: u16,
+	/// Sim Deck 2.16.9: photo slideshow: shuffle instead of the order the photos were added.
+	pub idle_photo_shuffle: bool,
+	/// Sim Deck 2.16.9: photo slideshow: "fill" (crop to cover the deck) or "fit" (whole photo with black bars).
+	pub idle_photo_fit: String,
+	/// Sim Deck 2.16.9: 0 in settings files written before the idle settings existed (missing
+	/// field), so crate::device_sleep::migrate_idle_settings can apply the new defaults once.
+	#[serde(default)]
+	pub idle_settings_version: u8,
 	pub rotation: u16,
 	pub background: bool,
 	pub autolaunch: bool,
 	pub separatewine: bool,
 	pub developer: bool,
 	pub disableelgato: bool,
+	/// Sim Deck 2.16.0: bring the sim window forward before Simulate Input keys.
+	pub autofocus_sim: bool,
 }
 
 impl Default for Settings {
@@ -145,14 +159,20 @@ impl Default for Settings {
 			version: "0.0.0".to_owned(),
 			language: "en".to_owned(),
 			brightness: 50,
-			sleep_timeout_minutes: 0,
+			sleep_timeout_minutes: crate::device_sleep::DEFAULT_TIMEOUT_MINUTES,
 			sleep_when_computer_locked: false,
+			idle_mode: crate::device_sleep::MODE_SLEEP.to_owned(),
+			idle_photo_seconds: crate::idle_photos::DEFAULT_HOLD_SECONDS,
+			idle_photo_shuffle: false,
+			idle_photo_fit: crate::idle_photos::FIT_FILL.to_owned(),
+			idle_settings_version: crate::device_sleep::IDLE_SETTINGS_VERSION,
 			rotation: 0,
 			background: true,
 			autolaunch: true,
 			separatewine: false,
 			developer: false,
 			disableelgato: true,
+			autofocus_sim: true,
 		}
 	}
 }

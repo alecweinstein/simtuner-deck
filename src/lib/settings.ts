@@ -4,12 +4,18 @@ export type Settings = {
 	brightness: number;
 	sleep_timeout_minutes: number;
 	sleep_when_computer_locked: boolean;
+	idle_mode: "sleep" | "screensaver" | "photos";
+	idle_photo_seconds: number;
+	idle_photo_shuffle: boolean;
+	idle_photo_fit: "fill" | "fit";
+	idle_settings_version: number;
 	rotation: number;
 	background: boolean;
 	autolaunch: boolean;
 	separatewine: boolean;
 	developer: boolean;
 	disableelgato: boolean;
+	autofocus_sim: boolean;
 };
 
 import { invoke } from "@tauri-apps/api/core";
