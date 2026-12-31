@@ -1,6 +1,39 @@
 ; Always create the desktop shortcut. The finish page checkbox is optional and unchecked by default.
 !macro NSIS_HOOK_POSTINSTALL
   Call CreateOrUpdateDesktopShortcut
+
+  ; Sim Deck Sensors (2.14.7+): temperature service for the strip tiles.
+  ; "check" runs unelevated and exits 0 when the installed service already matches
+  ; this build (and PawnIO 2.0+ is present), so updates without sensor changes do not
+  ; prompt. Otherwise one UAC prompt runs "install" (copies the service to
+  ; Program Files, installs PawnIO if missing, creates and starts the service).
+  ${If} ${FileExists} "$INSTDIR\sensors\SimDeckSensors.exe"
+    StrCpy $0 1
+    ClearErrors
+    ExecWait '"$INSTDIR\sensors\SimDeckSensors.exe" check' $0
+    ${If} $0 <> 0
+      DetailPrint "Installing Sim Deck Sensors service (administrator approval needed)"
+      ExecShellWait "runas" "$INSTDIR\sensors\SimDeckSensors.exe" "install" SW_HIDE
+      StrCpy $0 1
+      ExecWait '"$INSTDIR\sensors\SimDeckSensors.exe" check' $0
+      DetailPrint "Sim Deck Sensors check after install: $0"
+    ${Else}
+      DetailPrint "Sim Deck Sensors service is up to date"
+    ${EndIf}
+  ${EndIf}
+!macroend
+
+; Remove the Sim Deck Sensors service on a real uninstall (not during an update,
+; where the new installer replaces it). PawnIO stays installed: it is a shared driver.
+!macro NSIS_HOOK_PREUNINSTALL
+  ${If} $UpdateMode <> 1
+  ${AndIf} ${FileExists} "$INSTDIR\sensors\SimDeckSensors.exe"
+    StrCpy $0 1
+    ExecWait '"$SYSDIR\sc.exe" query SimDeckSensors' $0
+    ${If} $0 = 0
+      ExecShellWait "runas" "$INSTDIR\sensors\SimDeckSensors.exe" "uninstall" SW_HIDE
+    ${EndIf}
+  ${EndIf}
 !macroend
 
 ; 2.14.2 used product name "Sim Tuner Deck", binary simtuner-deck.exe, and uninstall key
