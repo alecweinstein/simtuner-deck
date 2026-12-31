@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { Action } from "$lib/Action";
+	import type { PresetPayload } from "$lib/actionSections";
 	import type { ActionInstance } from "$lib/ActionInstance";
 	import type { Profile } from "$lib/Profile";
 
@@ -8,6 +9,7 @@
 
 	import { t } from "$lib/i18n";
 	import { copiedItem, inspectedInstance, inspectedParentAction } from "$lib/propertyInspector";
+	import { PRODUCT_NAME } from "$lib/singletons";
 
 	import { invoke } from "@tauri-apps/api/core";
 	import { onMount, tick } from "svelte";
@@ -34,27 +36,32 @@
 		if (event.dataTransfer?.types.includes("action")) event.dataTransfer.dropEffect = "copy";
 	}
 
-	async function addAction(action: Action) {
+	async function addAction(action: Action, preset?: PresetPayload) {
 		if (
 			(parentUuid == "opendeck.multiaction" && !action.supported_in_multi_actions) ||
 			(parentUuid == "opendeck.toggleaction" && (action.uuid == "opendeck.multiaction" || action.uuid == "opendeck.toggleaction"))
 		) {
 			return;
 		}
-		let response: ActionInstance | null = await invoke("create_instance", { context: $inspectedParentAction, action });
+		let response: ActionInstance | null = await invoke("create_instance", {
+			context: $inspectedParentAction,
+			action,
+			settings: preset?.settings ?? null,
+			states: preset?.states ?? null,
+		});
 		if (response) profile.keys[$inspectedParentAction!.position] = response;
 	}
 
 	async function handleDrop({ dataTransfer }: DragEvent) {
 		if (dataTransfer?.getData("action")) {
 			let action = JSON.parse(dataTransfer?.getData("action"));
-			await addAction(action);
+			await addAction(action, dataTransfer.getData("preset") ? JSON.parse(dataTransfer.getData("preset")) : undefined);
 		}
 	}
 
 	async function handlePaste() {
 		if (!$copiedItem || $copiedItem.type != "action") return;
-		await addAction($copiedItem.action);
+		await addAction($copiedItem.action, $copiedItem.preset);
 	}
 
 	async function removeInstance(index: number, refocus = false) {
@@ -126,15 +133,22 @@
 	}}
 />
 
-<div class="px-6 pt-6 pb-4 text-neutral-300">
-	<button class="float-right text-xl" on:click={() => ($inspectedParentAction = null)} aria-label={$t("settings.close")}>✕</button>
-	<h1 class="font-semibold text-2xl">{parentUuid == "opendeck.toggleaction" ? $t("parent_action_view.toggle") : $t("parent_action_view.multi")}</h1>
+<div class="px-6 pt-5 pb-4 text-neutral-300 border-b border-white/[0.06]">
+	<button class="sd-close float-right" on:click={() => ($inspectedParentAction = null)} aria-label={$t("settings.close")}
+		><svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"
+			><path d="M2.5 2.5l7 7M9.5 2.5l-7 7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" /></svg
+		></button
+	>
+	<p class="sd-eyebrow">{PRODUCT_NAME}</p>
+	<h1 class="mt-1 text-[20px] font-semibold tracking-[-0.01em] text-neutral-50">
+		{parentUuid == "opendeck.toggleaction" ? $t("parent_action_view.toggle") : $t("parent_action_view.multi")}
+	</h1>
 </div>
 
 <!-- svelte-ignore a11y-no-noninteractive-element-interactions -->
 <div
 	bind:this={listEl}
-	class="flex flex-col h-128 overflow-auto"
+	class="flex flex-col h-128 pt-3 overflow-auto"
 	on:click={() => ($inspectedInstance = null)}
 	role="list"
 	aria-label="{parentUuid == 'opendeck.toggleaction' ? $t('parent_action_view.toggle') : $t('parent_action_view.multi')} {$t('parent_action_view.children')}"
@@ -143,7 +157,7 @@
 	{#each children as instance, index}
 		<!-- svelte-ignore a11y-no-noninteractive-tabindex a11y-no-noninteractive-element-interactions -->
 		<div
-			class="flex flex-row items-center mx-4 my-1 bg-neutral-700 hover:bg-neutral-600 transition-colors border border-neutral-600 rounded-lg focus-within:outline-solid focus-within:outline-offset-2 focus-within:outline-blue-500"
+			class="sd-child flex flex-row items-center mx-4 my-1 rounded-2xl focus-within:outline-solid focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-sd-accent"
 			class:my-2={parentUuid == "opendeck.toggleaction"}
 			on:click|stopPropagation={() => ($inspectedInstance = instance.context)}
 			on:focus|stopPropagation={() => ($inspectedInstance = instance.context)}
@@ -166,19 +180,19 @@
 					" " +
 					(index + 1)}
 			/>
-			<p class="ml-4 text-xl text-neutral-300">{instance.action.name}</p>
+			<p class="ml-3 text-[15px] font-semibold text-neutral-100">{instance.action.name}</p>
 			<button
 				class="ml-auto mr-10"
 				on:click|stopPropagation={() => removeInstance(index)}
 				tabindex={-1}
 				aria-label={$t("parent_action_view.remove", { name: instance.action.name })}
 			>
-				<Trash size="32" class="text-neutral-400" />
+				<Trash size="22" class="text-neutral-500 hover:text-red-400 transition-colors" />
 			</button>
 		</div>
 
 		{#if parentUuid == "opendeck.multiaction" && index < children.length - 1}
-			<div class="flex flex-row items-center gap-2 mx-14 my-1 px-3 py-2 bg-neutral-800 border border-dashed border-neutral-600 rounded-lg">
+			<div class="flex flex-row items-center gap-2 mx-14 my-1 px-3 py-1.5 w-max bg-white/[0.02] border border-dashed border-white/[0.12] rounded-full">
 				<span class="text-xs text-neutral-400">{$t("parent_action_view.delay.label")}</span>
 				<input
 					type="number"
@@ -187,7 +201,7 @@
 					step="100"
 					value={parentSettings?.delays?.[index] ?? 100}
 					on:input={(e) => setDelay(index, e)}
-					class="no-spinner w-20 px-1 py-0.5 text-center text-sm text-neutral-300 bg-neutral-900 border border-neutral-600 rounded"
+					class="no-spinner sd-field w-20 px-1 py-0.5 text-center text-sm"
 					aria-label={$t("parent_action_view.delay.aria", { name: children[index + 1].action.name })}
 				/>
 				<span class="text-xs text-neutral-500">ms</span>
@@ -196,7 +210,7 @@
 	{/each}
 	<!-- svelte-ignore a11y-no-noninteractive-tabindex a11y-no-noninteractive-element-interactions -->
 	<div
-		class="flex flex-row items-center mx-4 mt-2 mb-4 p-3 bg-neutral-700 hover:bg-neutral-600 transition-colors border border-dashed border-neutral-600 rounded-lg focus-within:outline-solid focus-within:outline-offset-2 focus-within:outline-blue-500"
+		class="sd-dropzone flex flex-row items-center mx-4 mt-2 mb-4 p-3 rounded-2xl focus-within:outline-solid focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-sd-accent"
 		on:dragover={handleDragOver}
 		on:drop={handleDrop}
 		on:click={() => ($inspectedInstance = null)}
@@ -208,12 +222,33 @@
 		tabindex={children.length == 0 ? 0 : -1}
 		aria-label={$t("parent_action_view.drag_copy")}
 	>
-		<img src="/cube.png" class="m-2 w-24 rounded-xl" alt="" />
-		<p class="ml-4 text-xl text-neutral-400">{$t("parent_action_view.drag_paste")}</p>
+		<img src="/cube.png" class="m-2 w-20 rounded-xl opacity-80" alt="" />
+		<p class="ml-4 text-[14px] text-neutral-400">{$t("parent_action_view.drag_paste")}</p>
 	</div>
 </div>
 
 <style>
+	.sd-child {
+		background: linear-gradient(180deg, rgb(255 255 255 / 0.04), rgb(255 255 255 / 0.015));
+		border: 1px solid var(--sd-hairline);
+		transition:
+			border-color 140ms var(--sd-ease),
+			background-color 140ms var(--sd-ease);
+	}
+	.sd-child:hover {
+		border-color: rgb(34 226 126 / 0.28);
+	}
+	.sd-dropzone {
+		background: rgb(34 226 126 / 0.025);
+		border: 1.5px dashed rgb(34 226 126 / 0.28);
+		transition:
+			background-color 140ms var(--sd-ease),
+			border-color 140ms var(--sd-ease);
+	}
+	.sd-dropzone:hover {
+		background: rgb(34 226 126 / 0.06);
+		border-color: rgb(34 226 126 / 0.5);
+	}
 	:global(.no-spinner::-webkit-outer-spin-button),
 	:global(.no-spinner::-webkit-inner-spin-button) {
 		-webkit-appearance: none;

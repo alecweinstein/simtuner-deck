@@ -494,6 +494,19 @@ pub static CATEGORIES: LazyLock<RwLock<HashMap<String, Category>>> = LazyLock::n
 					}
 				))
 				.unwrap(),
+				serde_json::from_value(serde_json::json!(
+					{
+						"name": "Link to Sim",
+						"icon": "opendeck/link-sim.png",
+						"plugin": "opendeck",
+						"uuid": "simdeck.linksim",
+						"tooltip": "Put this on a sim page. Click into the sim, then press it: Sim Deck remembers that window and brings it to the front before each command. If Sim Deck is in front, press it and click into the sim within 3 seconds. Hold 2 s to unlink.",
+						"controllers": [ "Keypad" ],
+						"states": [ { "image": "opendeck/link-sim.png" } ],
+						"supported_in_multi_actions": false
+					}
+				))
+				.unwrap(),
 			],
 		},
 	);
