@@ -102,6 +102,8 @@ const SET8_RETIRED: &[&str] = &["Sim Tuner Play"];
 /// Infinite Tees Eye Height keys (Alt+1..4).
 const SET8_IT_EYE_SLOTS: [usize; 4] = [12, 13, 14, 15];
 /// The orange Eye Height key images every pack up to 2.14.11 shipped.
+/// Loaded at runtime from the private artwork files (see `artwork`), not compiled in.
+#[cfg(test)]
 const IT_EYE_OLD_IMAGES: &str = include_str!("../assets/it-eye-height-orange.json");
 /// Pages set 7 replaces outright (after a backup), when unedited.
 const SET7_REPLACED: &[&str] = &["Sim Tuner", "Sim Tuner Replay"];
@@ -122,6 +124,8 @@ const SET4_KEYS: &[(&str, &[usize])] = &[
 /// (profile, position, Simulate Input "down") that 2.14.5 shipped and set 4 replaces.
 const SET4_OLD_BINDINGS: &[(&str, usize, &str)] = &[("PurePlay", 14, "[k(uni('g'),c)]"), ("PurePlay 2", 0, "[k(uni('y'),c)]")];
 /// Unmodified Golf Home shipped in Sim Deck 2.14.3, before OpenDeck re-saves it.
+/// Loaded at runtime from the private artwork files (see `artwork`), not compiled in.
+#[cfg(test)]
 pub const GOLF_HOME_V1: &str = include_str!("../assets/golf-home-2.14.3.json");
 const SWITCH_PROFILE_UUID: &str = "com.amansprojects.starterpack.switchprofile";
 /// Profile names that were already on Golf Home in 2.14.3. Newer switch keys are the ones we merge in.
@@ -624,13 +628,15 @@ fn reconcile_golf_home(target: &Path, bundled_bytes: &[u8], u: &Upgrade, report:
 		log::warn!("Bundled Golf Home is not JSON; leaving the on-disk copy in place");
 		return Ok("kept");
 	};
-	let v1 = serde_json::from_str::<serde_json::Value>(GOLF_HOME_V1).context("embedded 2.14.3 Golf Home is not JSON")?;
+	// Missing artwork only disables the "still the unedited 2.14.3 page" replacement below;
+	// the merge of new sim keys still runs.
+	let v1 = artwork::golf_home_v1();
 
 	if golf_home_matches(&on_disk, &bundled) {
 		return Ok("unchanged");
 	}
 	let ctx = PageCtx::new(GOLF_HOME, u.shipped, u.page_images(GOLF_HOME), &[]);
-	if golf_home_matches(&on_disk, &v1) && ctx.page_is_shipped(&on_disk) {
+	if v1.as_ref().is_some_and(|v1| golf_home_matches(&on_disk, v1)) && ctx.page_is_shipped(&on_disk) {
 		backup_file(u, "golf-home", GOLF_HOME_FILE, &existing)?;
 		fs::write(target, bundled_bytes)?;
 		log::info!("Replaced Golf Home for {} with the bundled layout; it was still the unedited Sim Deck 2.14.3 page", u.device_id);
@@ -995,7 +1001,10 @@ pub fn merge_set16(user: &mut serde_json::Value, bundled: &serde_json::Value, ct
 }
 
 /// The Golf Home icons 2.16.11 shipped: ShotForge in red, FSX Play in blue.
+/// Loaded at runtime from the private artwork files (see `artwork`), not compiled in.
+#[cfg(test)]
 const SET17_OLD_SHOTFORGE_ICON: &[u8] = include_bytes!("../assets/mode-shotforge-2.16.11.png");
+#[cfg(test)]
 const SET17_OLD_FSX_ICON: &[u8] = include_bytes!("../assets/mode-fsx-2.16.11.png");
 
 /// The bytes of the icon a key shows: a data URL, or the file OpenDeck saved it to
@@ -1060,8 +1069,9 @@ pub fn merge_set17(user: &mut serde_json::Value, bundled: &serde_json::Value, ct
 	let mut positions = Vec::new();
 	for (index, slot) in user_keys.iter_mut().enumerate() {
 		let images = ctx.images.as_deref();
-		if recolour_set17_key(slot, bundled_keys, images, SET16_SHOTFORGE, SET17_OLD_SHOTFORGE_ICON)
-			|| recolour_set17_key(slot, bundled_keys, images, "FSX Play", SET17_OLD_FSX_ICON)
+		// Without the 2.16.11 icon files, an old icon cannot be recognised, so the key is left as it is.
+		if artwork::set17_old_shotforge_icon().is_some_and(|icon| recolour_set17_key(slot, bundled_keys, images, SET16_SHOTFORGE, &icon))
+			|| artwork::set17_old_fsx_icon().is_some_and(|icon| recolour_set17_key(slot, bundled_keys, images, "FSX Play", &icon))
 		{
 			positions.push(index);
 		}
@@ -1248,7 +1258,8 @@ pub fn merge_set8(user: &mut serde_json::Value, bundled: &serde_json::Value, ctx
 			}
 		}
 		"Infinite Tees" => {
-			let old_images: Vec<String> = serde_json::from_str(IT_EYE_OLD_IMAGES).unwrap_or_default();
+			// Without the old Eye Height images, pack keys are not recognised and are left as they are.
+			let old_images: Vec<String> = artwork::it_eye_old_images();
 			for index in SET8_IT_EYE_SLOTS {
 				let (Some(new), Some(old)) = (bundled_keys.get(index), user_keys.get(index)) else { continue };
 				if is_it_eye_pack_key(old, new, &old_images) && ctx.slot_is_shipped(index, old) {
@@ -2542,5 +2553,119 @@ mod tests {
 			let page: serde_json::Value = serde_json::from_slice(&fs::read(staged.join(format!("{name}.json"))).unwrap()).unwrap();
 			assert_eq!(page, new[i]);
 		}
+	}
+}
+
+
+/// Private profile artwork that used to be compiled into sim-deck.exe.
+///
+/// Since 2.16.15 these files ship as separate data files in the installer's private resources
+/// (`simdeck-artwork/`, next to `golfdeck-profiles/`), copied from the private pack folder
+/// `simtuner/artwork/`. They are not part of the public source. When a file is missing or
+/// unreadable, the feature that needs it is skipped and the rest of Sim Deck keeps working:
+/// the Actions library shows no sim presets, and the upgrade steps that recognise the old
+/// Golf Home, Eye Height images or 2.16.11 mode icons leave those keys as they are.
+pub mod artwork {
+	use std::path::PathBuf;
+
+	pub const SIM_PRESETS: &str = "sim-presets.json";
+	const GOLF_HOME_V1_FILE: &str = "golf-home-2.14.3.json";
+	const IT_EYE_FILE: &str = "it-eye-height-orange.json";
+	const SET17_SHOTFORGE_FILE: &str = "mode-shotforge-2.16.11.png";
+	const SET17_FSX_FILE: &str = "mode-fsx-2.16.11.png";
+
+	fn candidate_dirs() -> Vec<PathBuf> {
+		let mut dirs = Vec::new();
+		if let Some(dir) = std::env::var_os("SIMDECK_ARTWORK") {
+			dirs.push(PathBuf::from(dir));
+		}
+		if let Some(app) = crate::APP_HANDLE.get() {
+			if let Ok(dir) = tauri::Manager::path(app).resolve("simdeck-artwork", tauri::path::BaseDirectory::Resource) {
+				dirs.push(dir);
+			}
+		}
+		// Development and tests on the build machine: the private pack folder in the source tree.
+		dirs.push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../simtuner/artwork"));
+		dirs
+	}
+
+	/// Bytes of one artwork file, or None when no candidate folder has it.
+	pub fn read(name: &str) -> Option<Vec<u8>> {
+		for dir in candidate_dirs() {
+			let path = dir.join(name);
+			match std::fs::read(&path) {
+				Ok(bytes) => return Some(bytes),
+				Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+				Err(error) => log::warn!("Sim Deck artwork {} could not be read: {error}", path.display()),
+			}
+		}
+		None
+	}
+
+	pub fn golf_home_v1() -> Option<serde_json::Value> {
+		let bytes = read(GOLF_HOME_V1_FILE).or_else(|| {
+			log::info!("Sim Deck artwork {GOLF_HOME_V1_FILE} is not installed; the 2.14.3 Golf Home replacement is skipped");
+			None
+		})?;
+		match serde_json::from_slice(&bytes) {
+			Ok(value) => Some(value),
+			Err(error) => {
+				log::warn!("Sim Deck artwork {GOLF_HOME_V1_FILE} is not JSON ({error}); the 2.14.3 Golf Home replacement is skipped");
+				None
+			}
+		}
+	}
+
+	pub fn it_eye_old_images() -> Vec<String> {
+		read(IT_EYE_FILE).and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default()
+	}
+
+	pub fn set17_old_shotforge_icon() -> Option<Vec<u8>> {
+		read(SET17_SHOTFORGE_FILE)
+	}
+
+	pub fn set17_old_fsx_icon() -> Option<Vec<u8>> {
+		read(SET17_FSX_FILE)
+	}
+}
+
+#[cfg(test)]
+mod artwork_runtime_tests {
+	use super::*;
+
+	/// The runtime loader finds the private artwork in the pack folder, and reports it missing
+	/// (instead of failing) when SIMDECK_ARTWORK points at an empty folder and the pack folder is absent.
+	#[test]
+	fn artwork_loads_from_pack_folder_and_is_optional() {
+		let pack = Path::new(env!("CARGO_MANIFEST_DIR")).join("../simtuner/artwork");
+		if !pack.join("sim-presets.json").is_file() {
+			return; // public source tree without the private pack
+		}
+		let v1 = artwork::golf_home_v1().expect("2.14.3 Golf Home from the pack folder");
+		let embedded: serde_json::Value = serde_json::from_str(GOLF_HOME_V1).unwrap();
+		assert_eq!(v1, embedded);
+		let eyes = artwork::it_eye_old_images();
+		let embedded_eyes: Vec<String> = serde_json::from_str(IT_EYE_OLD_IMAGES).unwrap();
+		assert_eq!(eyes, embedded_eyes);
+		assert_eq!(artwork::set17_old_shotforge_icon().as_deref(), Some(SET17_OLD_SHOTFORGE_ICON));
+		assert_eq!(artwork::set17_old_fsx_icon().as_deref(), Some(SET17_OLD_FSX_ICON));
+		assert!(artwork::read(artwork::SIM_PRESETS).is_some_and(|b| b.len() > 1000));
+	}
+}
+
+#[cfg(test)]
+mod artwork_missing_tests {
+	use super::*;
+
+	/// Run alone with SIMDECK_HIDE_PACK_ARTWORK=1 and simtuner/artwork moved aside:
+	/// cargo test artwork_missing -- --ignored
+	#[test]
+	#[ignore]
+	fn artwork_missing_is_reported_not_fatal() {
+		assert!(artwork::read(artwork::SIM_PRESETS).is_none());
+		assert!(artwork::golf_home_v1().is_none());
+		assert!(artwork::it_eye_old_images().is_empty());
+		assert!(artwork::set17_old_shotforge_icon().is_none());
+		assert!(artwork::set17_old_fsx_icon().is_none());
 	}
 }

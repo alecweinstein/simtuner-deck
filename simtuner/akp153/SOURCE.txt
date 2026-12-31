@@ -3,12 +3,12 @@ Version: 0.11.3
 License: GPL-3.0-or-later
 
 Source: plugins/opendeck-akp153 in this repository
-https://github.com/alecweinstein/simtuner-deck/tree/2.16.14/plugins/opendeck-akp153
+https://github.com/alecweinstein/simtuner-deck/tree/2.16.15/plugins/opendeck-akp153
 
 That directory is commit e5b27c2a5ffa1349f0e8b4b6b5748ad7804962df of
 https://github.com/alecweinstein/simtuner-deck-akp153 (local branch simdeck-2.14.15 on top of
 fedfea2aaf3c353f80807595323c96a2cc4abf43), with the NOTICE, CHANGES and manifest.json that
-Sim Deck 2.16.14 ships.
+Sim Deck 2.16.15 ships.
 
 Build it and copy the result into
 st.lynx.plugins.opendeck-akp153.sdPlugin/ before the NSIS build. See BUILDING-SIMDECK.md.

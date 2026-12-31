@@ -20,8 +20,10 @@
 	let catalog: PresetCatalog | null = null;
 	let catalogRequest: Promise<PresetCatalog | null> | null = null;
 	function loadCatalog() {
-		catalogRequest ??= import("$lib/sim-presets.json")
-			.then((module) => (module.default as unknown as PresetCatalog) ?? null)
+		// Loaded at runtime from the private artwork file shipped in the installer's resources (2.16.15),
+		// through the backend, so the catalog is not compiled into the app. Null when the file is missing.
+		catalogRequest ??= invoke("get_sim_preset_catalog")
+			.then((value) => (value as PresetCatalog | null) ?? null)
 			.catch((error) => {
 				console.error("Sim Deck: couldn't load the sim button library", error);
 				return null;

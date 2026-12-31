@@ -1,6 +1,6 @@
 [package]
 name = "opendeck"
-version = "2.16.14"
+version = "2.16.15"
 description = "Sim Deck — golf-sim desk controller"
 authors = ["Sim Tuner", "Aman Khanna (nekename)"]
 license = "GPL-3.0-or-later"

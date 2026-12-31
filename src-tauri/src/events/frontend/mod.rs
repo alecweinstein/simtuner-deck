@@ -80,6 +80,22 @@ pub async fn get_categories() -> HashMap<String, Category> {
 	CATEGORIES.read().await.clone()
 }
 
+/// The Actions library catalog (sim presets and their key art). Since 2.16.15 it is read at runtime
+/// from the private artwork file `simdeck-artwork/sim-presets.json` instead of being bundled into the
+/// frontend, so the private profile artwork is not compiled into sim-deck.exe. Returns null when the
+/// file is missing or invalid; the sidebar then lists the registered actions without sim presets.
+#[command]
+pub async fn get_sim_preset_catalog() -> Option<serde_json::Value> {
+	let bytes = crate::golfdeck_upgrade::artwork::read(crate::golfdeck_upgrade::artwork::SIM_PRESETS)?;
+	match serde_json::from_slice(&bytes) {
+		Ok(value) => Some(value),
+		Err(error) => {
+			log::warn!("Sim Deck Actions library catalog is not JSON: {error}");
+			None
+		}
+	}
+}
+
 #[command]
 pub async fn get_localisations(locale: &str) -> Result<HashMap<String, serde_json::Value>, Error> {
 	let mut localisations: HashMap<String, serde_json::Value> = HashMap::new();

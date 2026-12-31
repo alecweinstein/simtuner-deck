@@ -10,7 +10,7 @@ mod events;
 mod golfdeck;
 mod idle_photos;
 mod golfdeck_seed;
-mod golfdeck_upgrade;
+pub(crate) mod golfdeck_upgrade;
 mod license;
 mod plugins;
 mod power_events;
@@ -84,6 +84,7 @@ async fn main() {
 			frontend::get_devices,
 			frontend::get_port_base,
 			frontend::get_categories,
+			frontend::get_sim_preset_catalog,
 			frontend::get_localisations,
 			frontend::get_applications,
 			frontend::get_application_profiles,

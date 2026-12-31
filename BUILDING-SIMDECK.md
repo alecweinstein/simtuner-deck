@@ -1,6 +1,6 @@
-# Building Sim Deck 2.16.14 from this source
+# Building Sim Deck 2.16.15 from this source
 
-This tag (`2.16.14`) is the GPL corresponding source for the Sim Deck 2.16.14
+This tag (`2.16.15`) is the GPL corresponding source for the Sim Deck 2.16.15
 application that customers download, plus the source of the bundled Sim Deck
 device plugin 0.11.3.
 
@@ -22,8 +22,17 @@ separate works overlaid from a private pack when the official installer is built
 are not part of this corresponding source. A build from this repository alone is a plain
 Sim Deck host: the app, the Starter Pack, and the device plugin.
 
-To keep that pack out of this repository, a few files that the official build fills with
-pack data are placeholders here:
+Since 2.16.15 the official build no longer compiles that pack artwork into `sim-deck.exe`.
+It ships it as separate data files in `simdeck-artwork/` inside the installer, copied from the
+private pack folder `simtuner/artwork/`, and the app loads them at runtime: the Actions library
+catalog (`sim-presets.json`), the 2.14.3 Golf Home reference (`golf-home-2.14.3.json`), the earlier
+Eye Height images (`it-eye-height-orange.json`) and the 2.16.11 Golf Home mode icons
+(`mode-shotforge-2.16.11.png`, `mode-fsx-2.16.11.png`). If those files are missing, the Actions
+library lists the registered actions without sim presets, and the upgrade steps that recognise the
+old Golf Home, Eye Height images or mode icons leave those keys as they are.
+
+A few older copies of that artwork are still read by unit tests only (`cfg(test)`), so they are
+placeholders here:
 
 - `src/lib/sim-presets.json` is an empty catalog (`{"version":1,"images":[],"sims":[],"general":[]}`).
   The official build replaces it with the Actions library catalog generated from the bundled profiles
@@ -79,8 +88,8 @@ Windows: it builds `plugins/opendeck-akp153` and then the NSIS installer.
 
 ## Official installer
 
-The official Sim Deck 2.16.14 installer is built from this source with the private pack overlaid
-(profiles, key icons, strip plugin, sensors, and the generated Actions library catalog) and with
+The official Sim Deck 2.16.15 installer is built from this source with the private pack overlaid
+(profiles, key icons, strip plugin, sensors, and the `simtuner/artwork/` data files) and with
 `SIMDECK_OFFICIAL=1`. The host source, Starter Pack source and device plugin source are the same.
 
 ### Resource entries for the official pack
@@ -89,9 +98,10 @@ In the official build, `src-tauri/tauri.conf.json` also bundles the private pack
 
 ```json
 "../simtuner/profiles/": "golfdeck-profiles/",
+"../simtuner/artwork/": "simdeck-artwork/",
 "../simtuner/sensors/": "sensors/",
 ```
 
-Those two entries are left out of this public tree, because the directories are not here and the
+Those entries are left out of this public tree, because the directories are not here and the
 bundler stops when a resource path is missing. Add them back only when the private pack has been
 overlaid.
