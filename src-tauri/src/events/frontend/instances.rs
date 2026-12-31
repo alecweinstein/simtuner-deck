@@ -6,8 +6,10 @@ use crate::store::profiles::{LocksMut, acquire_locks, acquire_locks_mut, get_ins
 use tauri::{AppHandle, Emitter, Manager, command};
 use tokio::fs::remove_dir_all;
 
+/// `settings` and `states` are optional: the Actions sidebar's sim presets pass the settings and key art the action has
+/// in a bundled profile, so the new instance starts out configured. Without them the instance starts blank, as before.
 #[command]
-pub async fn create_instance(app: AppHandle, mut action: Action, context: Context) -> Result<Option<ActionInstance>, Error> {
+pub async fn create_instance(app: AppHandle, mut action: Action, context: Context, settings: Option<serde_json::Value>, states: Option<Vec<ActionState>>) -> Result<Option<ActionInstance>, Error> {
 	if !action.controllers.contains(&context.controller) {
 		return Ok(None);
 	}
@@ -15,6 +17,9 @@ pub async fn create_instance(app: AppHandle, mut action: Action, context: Contex
 	if context.controller == "Encoder" {
 		let _ = crate::shared::initialise_encoder_layout(&mut action, None);
 	}
+
+	let initial_states = super::preset_states::merge_states(&action.states, states);
+	let initial_settings = super::preset_states::initial_settings(settings);
 
 	let mut locks = acquire_locks_mut().await;
 	let slot = get_slot_mut(&context, &mut locks).await?;
@@ -29,9 +34,9 @@ pub async fn create_instance(app: AppHandle, mut action: Action, context: Contex
 		let instance = ActionInstance {
 			action: action.clone(),
 			context: ActionContext::from_context(context.clone(), index),
-			states: action.states.clone(),
+			states: initial_states.clone(),
 			current_state: 0,
-			settings: serde_json::Value::Object(serde_json::Map::new()),
+			settings: initial_settings.clone(),
 			children: None,
 		};
 		children.push(instance.clone());
@@ -55,9 +60,9 @@ pub async fn create_instance(app: AppHandle, mut action: Action, context: Contex
 		let instance = ActionInstance {
 			action: action.clone(),
 			context: ActionContext::from_context(context.clone(), 0),
-			states: action.states.clone(),
+			states: initial_states.clone(),
 			current_state: 0,
-			settings: serde_json::Value::Object(serde_json::Map::new()),
+			settings: initial_settings.clone(),
 			children: if matches!(action.uuid.as_str(), "opendeck.multiaction" | "opendeck.toggleaction") {
 				Some(vec![])
 			} else {

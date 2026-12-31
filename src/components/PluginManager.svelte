@@ -223,10 +223,15 @@
 	});
 </script>
 
-<button
-	class="px-3 py-1 text-sm text-neutral-300 bg-neutral-700 hover:bg-neutral-600 transition-colors border border-neutral-600 rounded-lg"
-	on:click={() => (showPopup = true)}
->
+<button class="sd-btn-ghost" on:click={() => (showPopup = true)}>
+	<svg class="text-neutral-400" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"
+		><path
+			d="M3 5.5h2.2a1.6 1.6 0 1 1 3.1 0H10.5v2.3a1.6 1.6 0 1 1 0 3.1V13H8.3a1.6 1.6 0 1 0-3.1 0H3v-2.2a1.6 1.6 0 1 0 0-3.1V5.5Z"
+			stroke="currentColor"
+			stroke-width="1.2"
+			stroke-linejoin="round"
+		/></svg
+	>
 	{$t("plugin_manager.button")}
 </button>
 
@@ -242,11 +247,27 @@
 
 <Popup show={showPopup} label={$t("plugin_manager.title")}>
 	<svelte:fragment slot="header">
-		<button class="mr-2 my-1 float-right text-xl text-neutral-300" on:click={() => (showPopup = false)} aria-label={$t("settings.close")}>✕</button>
-		<h2 class="m-2 font-semibold text-xl text-neutral-300">{$t("plugin_manager.title")}</h2>
+		<button class="sd-close mr-1 my-0.5 float-right" on:click={() => (showPopup = false)} aria-label={$t("settings.close")}
+			><svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"
+				><path d="M2.5 2.5l7 7M9.5 2.5l-7 7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" /></svg
+			></button
+		>
+		<div class="flex flex-row items-center gap-3 mx-2 mt-0.5 mb-2">
+			<span class="grid place-items-center w-[34px] h-[34px] rounded-[10px] bg-white/[0.04] border border-white/[0.08]">
+				<svg class="text-sd-accent" width="18" height="18" viewBox="0 0 16 16" fill="none" aria-hidden="true"
+					><path
+						d="M3 5.5h2.2a1.6 1.6 0 1 1 3.1 0H10.5v2.3a1.6 1.6 0 1 1 0 3.1V13H8.3a1.6 1.6 0 1 0-3.1 0H3v-2.2a1.6 1.6 0 1 0 0-3.1V5.5Z"
+						stroke="currentColor"
+						stroke-width="1.2"
+						stroke-linejoin="round"
+					/></svg
+				>
+			</span>
+			<h2 class="sd-heading">{$t("plugin_manager.title")}</h2>
+		</div>
 	</svelte:fragment>
 
-	<h2 class="mx-2 mt-4 mb-2 text-lg text-neutral-400">{$t("plugin_manager.installed")}</h2>
+	<h2 class="sd-eyebrow mx-3 mt-4 mb-1">{$t("plugin_manager.installed")}</h2>
 	<div class="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
 		<!-- prettier-ignore -->
 		{#each installed.sort((a, b) =>
@@ -287,7 +308,7 @@
 					{#if !plugin.registered}
 						<WarningCircle size="24" class="text-yellow-500" />
 					{:else if plugin.has_settings_interface}
-						<Gear size="24" class="text-green-600" />
+						<Gear size="22" class="text-sd-accent" />
 					{/if}
 				</svelte:fragment>
 
@@ -301,28 +322,25 @@
 	</div>
 
 	<div class="flex flex-row justify-between items-center mx-2 mt-6 mb-2">
-		<h2 class="text-lg text-neutral-400">{$t("plugin_manager.store")}</h2>
-		<button
-			class="flex flex-row items-center mt-2 px-1 py-0.5 text-sm text-neutral-300 bg-neutral-700 hover:bg-neutral-600 transition-colors border border-neutral-600 rounded-lg"
-			on:click={installPluginFile}
-		>
-			<FileArrowUp />
-			<span class="ml-1">{$t("plugin_manager.install_from_file")}</span>
+		<h2 class="sd-eyebrow mx-1">{$t("plugin_manager.store")}</h2>
+		<button class="sd-btn" on:click={installPluginFile}>
+			<FileArrowUp size="15" class="text-neutral-400" />
+			<span>{$t("plugin_manager.install_from_file")}</span>
 		</button>
 	</div>
 
-	<div class="flex flex-row items-center mx-2 my-4 p-3 space-x-2 bg-yellow-900/20 border-l-4 border-yellow-500 rounded">
-		<WarningCircle size="20" class="mt-0.5 text-yellow-500" />
-		<div class="text-sm text-yellow-200">
+	<div class="flex flex-row items-center mx-2 my-4 px-3.5 py-3 space-x-2.5 bg-amber-400/[0.06] border border-amber-400/20 rounded-xl">
+		<WarningCircle size="18" class="shrink-0 text-amber-400" />
+		<div class="text-[12.5px] text-amber-100/80">
 			{$t("plugin_manager.warning", { PRODUCT_NAME })}
 		</div>
 	</div>
 
-	<div class="flex flex-row items-center m-2 bg-neutral-700 border border-neutral-600 rounded-lg">
-		<MagnifyingGlass size="14" class="ml-3 mr-0.5 text-neutral-300" />
+	<div class="sd-field flex flex-row items-center h-10 m-2 focus-within:border-sd-accent/50">
+		<MagnifyingGlass size="15" class="ml-3 mr-1 shrink-0 text-neutral-500" />
 		<input
 			bind:value={query}
-			class="w-full p-2 text-neutral-300"
+			class="w-full h-full px-1.5 text-[13px] text-neutral-200 placeholder:text-neutral-500 focus:shadow-none!"
 			placeholder={$t("plugin_manager.search")}
 			aria-label={$t("plugin_manager.search")}
 			type="search"
@@ -331,10 +349,10 @@
 	</div>
 
 	{#if !plugins}
-		<h2 class="mx-2 mt-6 mb-2 text-md text-neutral-400">{$t("plugin_manager.loading.open_source")}</h2>
+		<h2 class="mx-3 mt-6 mb-2 text-[13px] text-neutral-500">{$t("plugin_manager.loading.open_source")}</h2>
 	{:else}
 		<div class="flex flex-row items-center ml-2 mt-6 mb-2 space-x-2">
-			<h2 class="font-semibold text-md text-neutral-400">{$t("plugin_manager.open_source")}</h2>
+			<h2 class="sd-eyebrow ml-1">{$t("plugin_manager.open_source")}</h2>
 			<Tooltip>{$t("plugin_manager.open_source.tooltip")}</Tooltip>
 		</div>
 		<div class="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
@@ -363,12 +381,12 @@
 	{/if}
 
 	<div class="flex flex-row items-center mt-6 mb-2">
-		<h2 class="mx-2 font-semibold text-md text-neutral-400">{$t("plugin_manager.elgato")}</h2>
+		<h2 class="mx-3 sd-eyebrow">{$t("plugin_manager.elgato")}</h2>
 		<Tooltip>{$t("plugin_manager.elgato.tooltip")}</Tooltip>
 	</div>
 	{#if !showArchive}
 		<button
-			class="ml-2 mt-2 mb-2 px-2 py-1 text-sm text-neutral-300 bg-neutral-700 hover:bg-neutral-600 transition-colors border border-neutral-600 rounded-lg"
+			class="sd-btn ml-2 my-2"
 			on:click={async () => {
 				showArchive = true;
 				archivePlugins = await (await fetch("https://plugins.amankhanna.me/catalogue.json")).json();
@@ -377,7 +395,7 @@
 			{$t("plugin_manager.elgato.load")}
 		</button>
 	{:else if !archivePlugins}
-		<h2 class="mx-2 mt-4 mb-2 text-md text-neutral-400">{$t("plugin_manager.loading.elgato")}</h2>
+		<h2 class="mx-3 mt-4 mb-2 text-[13px] text-neutral-500">{$t("plugin_manager.loading.elgato")}</h2>
 	{:else}
 		<div class="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
 			{#each archivePlugins as plugin}
@@ -397,7 +415,7 @@
 
 	{#if "Tacto Connect".toLowerCase().includes(query.toLowerCase())}
 		<div class="flex flex-row items-center mt-6 mb-2">
-			<h2 class="mx-2 font-semibold text-md text-neutral-400">Tacto</h2>
+			<h2 class="mx-3 sd-eyebrow">Tacto</h2>
 			<Tooltip>{$t("plugin_manager.tacto.tooltip")}</Tooltip>
 		</div>
 		<div class="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
@@ -440,9 +458,7 @@
 {/if}
 
 {#if choices}
-	<div
-		class="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 mt-2 p-2 w-96 text-xs text-neutral-300 bg-neutral-700 border border-neutral-600 rounded-lg z-40"
-	>
+	<div class="sd-glass fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 mt-2 p-4 w-96 text-xs text-neutral-300 rounded-2xl z-40">
 		<h3 class="mb-2 font-semibold text-lg text-center">{$t("plugin_manager.choose_asset")}</h3>
 		<div class="select-wrapper">
 			<select class="w-full bg-neutral-800!" bind:value={choice} aria-label={$t("plugin_manager.choose_asset.label")}>
@@ -451,10 +467,7 @@
 				{/each}
 			</select>
 		</div>
-		<button
-			class="mt-2 p-1 w-full text-sm text-neutral-300 bg-neutral-800 hover:bg-neutral-900 transition-colors border border-neutral-600 rounded-lg"
-			on:click={finishChoice}
-		>
+		<button class="sd-btn-primary mt-3 h-9 w-full text-[13px]" on:click={finishChoice}>
 			{$t("plugin_details.install")}
 		</button>
 	</div>
