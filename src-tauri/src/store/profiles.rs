@@ -1,15 +1,38 @@
 use super::Store;
 
-use crate::shared::{ActionInstance, DEVICES, DeviceInfo, Profile, config_dir, copy_dir, initialise_encoder_layout};
+use crate::shared::{Action, ActionInstance, DEVICES, DeviceInfo, Profile, config_dir, copy_dir, initialise_encoder_layout};
 
 use std::collections::HashMap;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
 use anyhow::{Context, anyhow};
 use serde::{Deserialize, Serialize};
 use tokio::sync::{RwLock, RwLockReadGuard, RwLockWriteGuard};
+
+/// Points every instance (and multi/toggle action child) at the property inspector its installed plugin's
+/// manifest declares. Returns whether anything changed. Actions whose plugin isn't installed are left as they are.
+pub fn refresh_property_inspectors(profile: &mut Profile, actions: &[&Action]) -> bool {
+	fn refresh(instance: &mut ActionInstance, actions: &[&Action]) -> bool {
+		let mut changed = false;
+		if let Some(action) = actions.iter().find(|a| a.uuid == instance.action.uuid && a.plugin == instance.action.plugin)
+			&& Path::new(&action.property_inspector) != Path::new(&instance.action.property_inspector)
+		{
+			instance.action.property_inspector = action.property_inspector.clone();
+			changed = true;
+		}
+		for child in instance.children.iter_mut().flatten() {
+			changed |= refresh(child, actions);
+		}
+		changed
+	}
+	let mut changed = false;
+	for instance in profile.keys.iter_mut().chain(profile.sliders.iter_mut()).chain(profile.infobars.iter_mut()).flatten() {
+		changed |= refresh(instance, actions);
+	}
+	changed
+}
 
 pub struct ProfileStores {
 	stores: HashMap<String, Store<Profile>>,
@@ -77,6 +100,10 @@ impl ProfileStores {
 				// Load encoder layout if not yet parsed
 				let _ = initialise_encoder_layout(&mut instance.action, None);
 			}
+
+			// Instances keep a copy of their action from when they were created, so take the property inspector
+			// from the installed manifest (a plugin update can add one, as the Golf Deck Strip replay key does).
+			refresh_property_inspectors(&mut store.value, &actions);
 
 			store.save()?;
 
@@ -397,4 +424,76 @@ pub async fn flush_stale_profiles() -> Result<(), anyhow::Error> {
 		}
 	}
 	Ok(())
+}
+
+#[cfg(test)]
+mod property_inspector_tests {
+	use super::refresh_property_inspectors;
+	use crate::shared::{Action, ActionInstance, Profile};
+
+	fn action(uuid: &str, plugin: &str, pi: &str) -> Action {
+		serde_json::from_value(serde_json::json!({"name": uuid, "uuid": uuid, "plugin": plugin, "property_inspector": pi, "states": []})).unwrap()
+	}
+
+	fn instance(position: u8, action: Action) -> ActionInstance {
+		ActionInstance {
+			action,
+			context: format!("dev.Page.Keypad.{position}.0").parse().unwrap(),
+			states: Vec::new(),
+			current_state: 0,
+			settings: serde_json::json!({}),
+			children: None,
+		}
+	}
+
+	#[test]
+	fn instances_take_the_installed_manifest_property_inspector() {
+		let strip = "com.simtuner.golfdeck.strip.sdPlugin";
+		let installed = [
+			action("com.simtuner.golfdeck.strip.replay", strip, "/cfg/plugins/strip/propertyInspector/replay.html"),
+			action("com.simtuner.golfdeck.strip.club", strip, ""),
+			action(
+				"com.amansprojects.starterpack.inputsimulation",
+				"starter",
+				"/cfg/plugins/starter/propertyInspector/inputSimulation.html",
+			),
+		];
+		let actions = installed.iter().collect::<Vec<_>>();
+		let mut multi = instance(3, action("opendeck.multiaction", "opendeck", ""));
+		multi.children = Some(vec![instance(3, action("com.simtuner.golfdeck.strip.replay", strip, ""))]);
+		let mut profile = Profile {
+			id: "Page".into(),
+			keys: vec![
+				// Saved before the strip plugin had a replay property inspector.
+				Some(instance(0, action("com.simtuner.golfdeck.strip.replay", strip, ""))),
+				Some(instance(1, action("com.simtuner.golfdeck.strip.club", strip, ""))),
+				// Same file, written with the other separator: not a change.
+				Some(instance(
+					2,
+					action(
+						"com.amansprojects.starterpack.inputsimulation",
+						"starter",
+						"/cfg/plugins/starter/propertyInspector/inputSimulation.html",
+					),
+				)),
+				Some(multi),
+				// Plugin not installed: left alone.
+				Some(instance(4, action("com.other.thing", "other", "/cfg/plugins/other/pi.html"))),
+				None,
+			],
+			sliders: Vec::new(),
+			infobars: Vec::new(),
+			stale: false,
+		};
+		assert!(refresh_property_inspectors(&mut profile, &actions));
+		let pi = |i: usize| profile.keys[i].as_ref().unwrap().action.property_inspector.clone();
+		assert_eq!(pi(0), "/cfg/plugins/strip/propertyInspector/replay.html");
+		assert_eq!(pi(1), "");
+		assert_eq!(pi(4), "/cfg/plugins/other/pi.html");
+		assert_eq!(
+			profile.keys[3].as_ref().unwrap().children.as_ref().unwrap()[0].action.property_inspector,
+			"/cfg/plugins/strip/propertyInspector/replay.html"
+		);
+		assert!(!refresh_property_inspectors(&mut profile, &actions));
+	}
 }

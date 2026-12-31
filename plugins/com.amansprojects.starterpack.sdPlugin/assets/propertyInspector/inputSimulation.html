@@ -1,8 +1,1194 @@
 <!doctype html>
 <html lang="en">
 	<head>
+		<meta charset="utf-8" />
+		<link rel="stylesheet" href="sdpi.css" />
+		<style>
+			body {
+				padding: 8px 10px 12px;
+				color: #8d949e;
+				font-size: 12.5px;
+			}
+			.si-card {
+				margin-bottom: 6px;
+				padding: 9px 11px 10px;
+				background: linear-gradient(180deg, #16181b, #131518);
+				border: 1px solid rgba(255, 255, 255, 0.07);
+				border-radius: 10px;
+			}
+			.si-head {
+				display: flex;
+				align-items: center;
+				justify-content: space-between;
+				gap: 10px;
+				margin-bottom: 7px;
+			}
+			.si-title {
+				color: #e3e7eb;
+				font-size: 12.5px;
+				font-weight: 600;
+			}
+			.si-sub {
+				margin-top: 1px;
+				color: #6b727c;
+				font-size: 11.5px;
+				font-weight: 400;
+			}
+			.si-seg {
+				display: inline-flex;
+				padding: 2px;
+				gap: 2px;
+				background: #0b0c0e;
+				border: 1px solid rgba(255, 255, 255, 0.08);
+				border-radius: 8px;
+			}
+			.si-seg button {
+				height: 24px;
+				padding: 0 10px;
+				color: #8d949e;
+				font: inherit;
+				font-size: 11.5px;
+				font-weight: 600;
+				background: transparent;
+				border: 0;
+				border-radius: 6px;
+				cursor: pointer;
+			}
+			.si-seg button:hover {
+				color: #e3e7eb;
+			}
+			.si-seg button[aria-pressed="true"] {
+				color: #03140a;
+				background: linear-gradient(180deg, #3cf091, #14cf6c);
+				box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
+			}
+			/* Shortcut recorder */
+			.si-rec {
+				position: relative;
+				display: flex;
+				align-items: center;
+				gap: 8px;
+				min-height: 36px;
+				padding: 4px 6px 4px 11px;
+				background: #0b0c0e;
+				border: 1px dashed rgba(255, 255, 255, 0.14);
+				border-radius: 9px;
+				cursor: pointer;
+				outline: none;
+				transition:
+					border-color 140ms ease,
+					box-shadow 160ms ease;
+			}
+			.si-rec.has-value {
+				border-style: solid;
+				border-color: rgba(255, 255, 255, 0.1);
+			}
+			.si-rec:hover {
+				border-color: rgba(34, 226, 126, 0.45);
+			}
+			.si-rec:focus-visible {
+				border-color: rgba(34, 226, 126, 0.6);
+			}
+			.si-rec.recording {
+				border-style: solid;
+				border-color: rgba(34, 226, 126, 0.75);
+				box-shadow:
+					0 0 0 3px rgba(34, 226, 126, 0.12),
+					inset 0 0 18px rgba(34, 226, 126, 0.06);
+			}
+			.si-rec-main {
+				display: flex;
+				flex-wrap: wrap;
+				align-items: center;
+				gap: 5px;
+				flex: 1;
+				min-width: 0;
+			}
+			.si-placeholder {
+				display: inline-flex;
+				align-items: center;
+				gap: 8px;
+				color: #8d949e;
+				font-weight: 500;
+			}
+			.si-placeholder svg {
+				color: #22e27e;
+			}
+			.si-live {
+				display: inline-flex;
+				align-items: center;
+				gap: 8px;
+				color: #c3c8cf;
+				font-weight: 500;
+			}
+			.si-dot {
+				width: 7px;
+				height: 7px;
+				border-radius: 50%;
+				background: #22e27e;
+				box-shadow: 0 0 0 3px rgba(34, 226, 126, 0.18);
+				animation: si-pulse 1.1s ease-in-out infinite;
+			}
+			@keyframes si-pulse {
+				50% {
+					opacity: 0.35;
+				}
+			}
+			.si-kbd {
+				display: inline-flex;
+				align-items: center;
+				min-width: 14px;
+				height: 22px;
+				padding: 0 8px;
+				color: #eef1f4;
+				font-size: 12px;
+				font-weight: 600;
+				white-space: nowrap;
+				background: linear-gradient(180deg, #2b2f35, #1f2226);
+				border: 1px solid rgba(255, 255, 255, 0.1);
+				border-bottom: 2px solid #08090a;
+				border-radius: 6px;
+				box-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
+			}
+			.si-plus {
+				color: #5b616a;
+				font-weight: 600;
+			}
+			.si-step {
+				display: inline-flex;
+				align-items: center;
+				gap: 5px;
+				height: 24px;
+				padding: 0 8px;
+				color: #c3c8cf;
+				font-size: 11.5px;
+				font-weight: 500;
+				white-space: nowrap;
+				background: rgba(255, 255, 255, 0.04);
+				border: 1px solid rgba(255, 255, 255, 0.08);
+				border-radius: 7px;
+			}
+			.si-step .si-kbd {
+				height: 18px;
+				padding: 0 6px;
+				font-size: 11px;
+			}
+			.si-step-tag {
+				color: #8d949e;
+			}
+			.si-step-text {
+				max-width: 260px;
+				overflow: hidden;
+				text-overflow: ellipsis;
+				color: #e3e7eb;
+			}
+			.si-arrow {
+				color: #4b5058;
+			}
+			.si-raw {
+				padding: 6px 8px;
+				color: #c3c8cf;
+				font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+				font-size: 11.5px;
+				word-break: break-all;
+				background: #0b0c0e;
+				border: 1px solid rgba(255, 255, 255, 0.08);
+				border-radius: 7px;
+			}
+			.si-icon-btn {
+				display: inline-grid;
+				place-items: center;
+				flex-shrink: 0;
+				width: 26px;
+				height: 26px;
+				padding: 0;
+				color: #8d949e;
+				background: transparent;
+				border: 1px solid transparent;
+				border-radius: 7px;
+				cursor: pointer;
+			}
+			.si-icon-btn:hover {
+				color: #e3e7eb;
+				background: rgba(255, 255, 255, 0.06);
+				border-color: rgba(255, 255, 255, 0.08);
+			}
+			.si-more {
+				flex-shrink: 0;
+				max-width: 112px;
+				height: 26px;
+				min-height: 26px !important;
+				padding: 0 6px !important;
+				font-size: 11.5px;
+				color: #8d949e !important;
+				background: transparent !important;
+				border-color: transparent !important;
+				box-shadow: none !important;
+				cursor: pointer;
+			}
+			.si-more:hover {
+				color: #e3e7eb !important;
+				background: rgba(255, 255, 255, 0.06) !important;
+			}
+			.si-hint {
+				display: flex;
+				align-items: flex-start;
+				gap: 6px;
+				margin-top: 7px;
+				color: #6b727c;
+				font-size: 11.5px;
+				line-height: 1.45;
+			}
+			.si-hint b {
+				color: #a8aeb6;
+				font-weight: 600;
+			}
+			.si-text {
+				width: 100%;
+				box-sizing: border-box;
+				min-height: 36px !important;
+				font-size: 13px;
+			}
+			.si-add {
+				display: flex;
+				align-items: center;
+				gap: 8px;
+				width: 100%;
+				height: 32px;
+				padding: 0 11px;
+				color: #8d949e;
+				font: inherit;
+				font-weight: 600;
+				text-align: left;
+				background: transparent;
+				border: 1px dashed rgba(255, 255, 255, 0.1);
+				border-radius: 10px;
+				cursor: pointer;
+			}
+			.si-add:hover {
+				color: #22e27e;
+				border-color: rgba(34, 226, 126, 0.4);
+			}
+			.si-link {
+				padding: 0;
+				color: #8d949e;
+				font: inherit;
+				font-size: 11.5px;
+				font-weight: 600;
+				background: none;
+				border: 0;
+				cursor: pointer;
+			}
+			.si-link:hover {
+				color: #e3e7eb;
+			}
+			.si-link.accent {
+				color: #22e27e;
+			}
+			.si-notice {
+				margin-top: 8px;
+				color: #d9b25a;
+				font-size: 11.5px;
+			}
+			/* Advanced */
+			.si-adv {
+				margin-top: 2px;
+				border: 1px solid rgba(255, 255, 255, 0.07);
+				border-radius: 10px;
+				background: #111316;
+			}
+			.si-adv > summary {
+				display: flex;
+				align-items: center;
+				gap: 8px;
+				height: 32px;
+				padding: 0 11px;
+				color: #a8aeb6;
+				font-size: 12px;
+				font-weight: 600;
+				list-style: none;
+				cursor: pointer;
+				user-select: none;
+			}
+			.si-adv > summary::-webkit-details-marker {
+				display: none;
+			}
+			.si-adv > summary:hover {
+				color: #e3e7eb;
+			}
+			.si-adv > summary svg {
+				transition: transform 160ms ease;
+			}
+			.si-adv[open] > summary svg {
+				transform: rotate(90deg);
+			}
+			.si-adv-tag {
+				margin-left: auto;
+				color: #5b616a;
+				font-size: 11px;
+				font-weight: 500;
+			}
+			.si-adv-body {
+				padding: 2px 12px 12px;
+			}
+			.si-field {
+				display: grid;
+				grid-template-columns: 128px 1fr;
+				align-items: center;
+				gap: 10px;
+				margin-bottom: 6px;
+			}
+			.si-field label {
+				color: #8d949e;
+				font-weight: 500;
+			}
+			.si-field input {
+				font-family: ui-monospace, "Cascadia Mono", Consolas, monospace !important;
+				font-size: 12px;
+			}
+			.si-ref-title {
+				margin: 14px 0 6px;
+				color: #6b727c;
+				font-size: 10.5px;
+				font-weight: 700;
+				letter-spacing: 0.08em;
+				text-transform: uppercase;
+			}
+			.si-ref {
+				display: grid;
+				grid-template-columns: max-content 1fr;
+				gap: 6px 14px;
+				margin: 0;
+			}
+			.si-ref dt code,
+			.si-ref-example code {
+				padding: 1px 6px;
+				color: #7ef0b0;
+				font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+				font-size: 11.5px;
+				background: rgba(34, 226, 126, 0.07);
+				border: 1px solid rgba(34, 226, 126, 0.14);
+				border-radius: 5px;
+			}
+			.si-ref dd {
+				margin: 0;
+				color: #a8aeb6;
+				line-height: 1.5;
+			}
+			.si-ref dd code {
+				color: #c3c8cf;
+				font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+				font-size: 11.5px;
+			}
+			.si-ref-example {
+				display: flex;
+				flex-wrap: wrap;
+				align-items: center;
+				gap: 8px;
+				margin-top: 10px;
+				color: #a8aeb6;
+			}
+			.si-ext {
+				color: #22e27e;
+				cursor: pointer;
+			}
+			.si-ext:hover {
+				text-decoration: underline;
+			}
+			[hidden] {
+				display: none !important;
+			}
+		</style>
 		<script>
 			let update = () => {};
+
+			// ───────────── Input script model ─────────────
+			// The action stores each input as an enigo Token list in RON, e.g. [k(ctrl,p),k(uni('c'),c),k(ctrl,r)].
+			// This page only *reads* that format into friendly chips and *writes* the same format back; the stored
+			// settings (down / up / anticlockwise / clockwise) are unchanged.
+
+			const MODIFIERS = ["Control", "Shift", "Alt", "Meta"];
+			const KEY_ALIASES = {
+				ctrl: "Control",
+				control: "Control",
+				LControl: "Control",
+				RControl: "Control",
+				LShift: "Shift",
+				RShift: "Shift",
+				LMenu: "Alt",
+				RMenu: "Alt",
+				Option: "Alt",
+				cmd: "Meta",
+				Command: "Meta",
+				Super: "Meta",
+				Windows: "Meta",
+				LWin: "Meta",
+				RWin: "Meta",
+				ArrowUp: "UpArrow",
+				ArrowDown: "DownArrow",
+				ArrowLeft: "LeftArrow",
+				ArrowRight: "RightArrow",
+				NumLock: "Numlock",
+				ControlLeft: "Control",
+				ControlRight: "Control",
+				ShiftLeft: "Shift",
+				ShiftRight: "Shift",
+			};
+			const KEY_LABELS = {
+				Control: "Ctrl",
+				Shift: "Shift",
+				Alt: "Alt",
+				Meta: "Win",
+				Return: "Enter",
+				Escape: "Esc",
+				Backspace: "Backspace",
+				Delete: "Delete",
+				Space: "Space",
+				Tab: "Tab",
+				UpArrow: "↑ Up",
+				DownArrow: "↓ Down",
+				LeftArrow: "← Left",
+				RightArrow: "→ Right",
+				PageUp: "Page Up",
+				PageDown: "Page Down",
+				Home: "Home",
+				End: "End",
+				Insert: "Insert",
+				PrintScr: "Print Screen",
+				Pause: "Pause",
+				Numlock: "Num Lock",
+				CapsLock: "Caps Lock",
+				Add: "Num +",
+				Subtract: "Num −",
+				Multiply: "Num ×",
+				Divide: "Num ÷",
+				Decimal: "Num .",
+				MediaPlayPause: "Play / Pause",
+				MediaNextTrack: "Next track",
+				MediaPrevTrack: "Previous track",
+				MediaStop: "Stop media",
+				VolumeUp: "Volume up",
+				VolumeDown: "Volume down",
+				VolumeMute: "Mute",
+			};
+			// Physical key (KeyboardEvent.code) → enigo key id. Characters use uni('x') exactly like existing profiles.
+			const CODE_MAP = {
+				Enter: "Return",
+				NumpadEnter: "Return",
+				Tab: "Tab",
+				Space: "Space",
+				Backspace: "Backspace",
+				Delete: "Delete",
+				Escape: "Escape",
+				Home: "Home",
+				End: "End",
+				PageUp: "PageUp",
+				PageDown: "PageDown",
+				Insert: "Insert",
+				CapsLock: "CapsLock",
+				ArrowUp: "UpArrow",
+				ArrowDown: "DownArrow",
+				ArrowLeft: "LeftArrow",
+				ArrowRight: "RightArrow",
+				PrintScreen: "PrintScr",
+				Pause: "Pause",
+				NumLock: "Numlock",
+				NumpadAdd: "Add",
+				NumpadSubtract: "Subtract",
+				NumpadMultiply: "Multiply",
+				NumpadDivide: "Divide",
+				NumpadDecimal: "Decimal",
+				MediaPlayPause: "MediaPlayPause",
+				MediaTrackNext: "MediaNextTrack",
+				MediaTrackPrevious: "MediaPrevTrack",
+				MediaStop: "MediaStop",
+				AudioVolumeUp: "VolumeUp",
+				AudioVolumeDown: "VolumeDown",
+				AudioVolumeMute: "VolumeMute",
+				ControlLeft: "Control",
+				ControlRight: "Control",
+				ShiftLeft: "Shift",
+				ShiftRight: "Shift",
+				AltLeft: "Alt",
+				AltRight: "Alt",
+				MetaLeft: "Meta",
+				MetaRight: "Meta",
+				OSLeft: "Meta",
+				OSRight: "Meta",
+				Backquote: "uni:`",
+				Minus: "uni:-",
+				Equal: "uni:=",
+				BracketLeft: "uni:[",
+				BracketRight: "uni:]",
+				Backslash: "uni:\\",
+				Semicolon: "uni:;",
+				Quote: "uni:'",
+				Comma: "uni:,",
+				Period: "uni:.",
+				Slash: "uni:/",
+			};
+			// Keys that are awkward or impossible to press inside the app window.
+			const PICKABLE = [
+				["Media", ["MediaPlayPause", "MediaNextTrack", "MediaPrevTrack", "MediaStop", "VolumeUp", "VolumeDown", "VolumeMute"]],
+				["System", ["Meta", "PrintScr", "Pause", "Numlock", "CapsLock", "Insert"]],
+				["Function", ["F13", "F14", "F15", "F16", "F17", "F18", "F19", "F20", "F21", "F22", "F23", "F24"]],
+			];
+
+			function codeToKey(code, key) {
+				if (CODE_MAP[code]) return CODE_MAP[code];
+				let m;
+				if ((m = /^Key([A-Z])$/.exec(code))) return "uni:" + m[1].toLowerCase();
+				if ((m = /^Digit(\d)$/.exec(code))) return "uni:" + m[1];
+				if ((m = /^Numpad(\d)$/.exec(code))) return "Numpad" + m[1];
+				if ((m = /^F(\d{1,2})$/.exec(code)) && +m[1] >= 1 && +m[1] <= 24) return "F" + m[1];
+				if (key && [...key].length == 1 && key != " ") return "uni:" + key.toLowerCase();
+				return null;
+			}
+			const isModifier = (id) => MODIFIERS.includes(id);
+			function keyLabel(id) {
+				if (id.startsWith("uni:")) {
+					const ch = id.slice(4);
+					return ch == " " ? "Space" : ch.toUpperCase();
+				}
+				if (id.startsWith("other:")) return "Key code " + id.slice(6);
+				if (KEY_LABELS[id]) return KEY_LABELS[id];
+				let m;
+				if ((m = /^Numpad(\d)$/.exec(id))) return "Num " + m[1];
+				return id.replace(/([a-z])([A-Z])/g, "$1 $2");
+			}
+
+			// ── RON subset parser (lists, calls, identifiers, integers, strings, chars) ──
+			function parseScript(src) {
+				let i = 0;
+				const ws = () => {
+					while (i < src.length && /\s/.test(src[i])) i++;
+				};
+				const fail = () => {
+					throw new Error("parse");
+				};
+				const esc = (quote) => {
+					const c = src[++i];
+					const map = { n: "\n", t: "\t", r: "\r", 0: "\0", "\\": "\\", '"': '"', "'": "'" };
+					if (c in map) {
+						i++;
+						return map[c];
+					}
+					if (c == "u" && src[i + 1] == "{") {
+						const end = src.indexOf("}", i);
+						if (end < 0) fail();
+						const cp = parseInt(src.slice(i + 2, end), 16);
+						i = end + 1;
+						return String.fromCodePoint(cp);
+					}
+					fail();
+				};
+				const value = () => {
+					ws();
+					const c = src[i];
+					if (c == "[") {
+						i++;
+						const items = [];
+						for (;;) {
+							ws();
+							if (src[i] == "]") {
+								i++;
+								break;
+							}
+							items.push(value());
+							ws();
+							if (src[i] == ",") i++;
+							else if (src[i] != "]") fail();
+						}
+						return { list: items };
+					}
+					if (c == '"') {
+						i++;
+						let s = "";
+						while (i < src.length && src[i] != '"') s += src[i] == "\\" ? esc('"') : src[i++];
+						if (src[i] != '"') fail();
+						i++;
+						return { str: s };
+					}
+					if (c == "'") {
+						i++;
+						let s;
+						if (src[i] == "\\") s = esc("'");
+						else {
+							s = String.fromCodePoint(src.codePointAt(i));
+							i += s.length;
+						}
+						if (src[i] != "'") fail();
+						i++;
+						return { chr: s };
+					}
+					const num = /^[-+]?\d+/.exec(src.slice(i));
+					if (num) {
+						i += num[0].length;
+						return { num: parseInt(num[0], 10) };
+					}
+					const id = /^[A-Za-z_][A-Za-z0-9_]*/.exec(src.slice(i));
+					if (!id) fail();
+					i += id[0].length;
+					ws();
+					if (src[i] == "(") {
+						i++;
+						const args = [];
+						for (;;) {
+							ws();
+							if (src[i] == ")") {
+								i++;
+								break;
+							}
+							args.push(value());
+							ws();
+							if (src[i] == ",") i++;
+							else if (src[i] != ")") fail();
+						}
+						return { call: id[0], args };
+					}
+					return { ident: id[0] };
+				};
+				const out = value();
+				ws();
+				if (i != src.length || !out.list) fail();
+				return out.list;
+			}
+
+			const TOKEN_NAMES = {
+				text: ["t", "T", "Text"],
+				key: ["k", "K", "Key"],
+				raw: ["r", "R", "Raw"],
+				button: ["b", "B", "Button"],
+				move: ["m", "M", "MoveMouse"],
+				scroll: ["s", "S", "Scroll"],
+				smooth: ["ss", "SS", "SmoothScroll"],
+				location: ["l", "L", "Location"],
+				display: ["d", "D", "MainDisplay"],
+			};
+			const tokenKind = (name) => Object.keys(TOKEN_NAMES).find((k) => TOKEN_NAMES[k].includes(name));
+			function direction(v) {
+				if (!v) return "c";
+				const n = v.ident;
+				if (["p", "P", "Press", "Pressed", "pressed"].includes(n)) return "p";
+				if (["r", "R", "Release", "Released", "released"].includes(n)) return "r";
+				if (["c", "C", "Click", "Clicked", "clicked"].includes(n)) return "c";
+				throw new Error("dir");
+			}
+			function keyId(v) {
+				if (v.ident) return KEY_ALIASES[v.ident] ?? v.ident;
+				if (v.call && ["uni", "Uni", "Unicode", "Char", "char", "Layout"].includes(v.call) && v.args[0]?.chr != null) return "uni:" + v.args[0].chr;
+				if (v.call == "Other" && v.args[0]?.num != null) return "other:" + v.args[0].num;
+				throw new Error("key");
+			}
+			// Script string → list of plain steps, or null if it can't be understood.
+			function readSteps(src) {
+				if (!src || !src.trim()) return [];
+				try {
+					return parseScript(src).map((tok) => {
+						if (!tok.call) throw new Error("tok");
+						const kind = tokenKind(tok.call);
+						const a = tok.args;
+						switch (kind) {
+							case "text":
+								return { kind, text: a[0].str };
+							case "key":
+								return { kind, key: keyId(a[0]), dir: direction(a[1]) };
+							case "raw":
+								return { kind, code: a[0].num, dir: direction(a[1]) };
+							case "button": {
+								const b = { l: "Left", L: "Left", Left: "Left", r: "Right", R: "Right", Right: "Right", m: "Middle", M: "Middle", Middle: "Middle" }[
+									a[0].ident
+								];
+								return { kind, button: b ?? a[0].ident, dir: direction(a[1]) };
+							}
+							case "move": {
+								const c = a[2]?.ident;
+								return { kind, x: a[0].num, y: a[1].num, rel: ["r", "R", "Rel", "Relative"].includes(c) };
+							}
+							case "scroll":
+							case "smooth":
+								return { kind, n: a[0].num, h: ["h", "H", "Horizontal"].includes(a[1]?.ident) };
+							case "location":
+							case "display":
+								return { kind, x: a[0].num, y: a[1].num };
+							default:
+								throw new Error("kind");
+						}
+					});
+				} catch {
+					return null;
+				}
+			}
+			// Steps → recognised shape: empty, a tapped shortcut, held keys, released keys, typed text, or a custom sequence.
+			function classify(steps) {
+				if (steps == null) return { type: "raw" };
+				if (steps.length == 0) return { type: "empty" };
+				if (steps.length == 1 && steps[0].kind == "text") return { type: "text", text: steps[0].text };
+				if (steps.every((s) => s.kind == "key")) {
+					const clicks = steps.filter((s) => s.dir == "c");
+					if (clicks.length == 1) {
+						const at = steps.indexOf(clicks[0]);
+						const before = steps.slice(0, at);
+						const after = steps.slice(at + 1);
+						if (
+							before.every((s) => s.dir == "p") &&
+							after.every((s) => s.dir == "r") &&
+							after.length == before.length &&
+							after.every((s, n) => s.key == before[before.length - 1 - n].key)
+						)
+							return { type: "combo", keys: [...before.map((s) => s.key), clicks[0].key] };
+					}
+					if (steps.every((s) => s.dir == "p")) return { type: "press", keys: steps.map((s) => s.key) };
+					if (steps.every((s) => s.dir == "r")) return { type: "release", keys: steps.map((s) => s.key) };
+				}
+				return { type: "custom", steps };
+			}
+
+			// ── Writers (same syntax the action already uses) ──
+			function keyArg(id) {
+				if (id.startsWith("uni:")) return "uni('" + id.slice(4).replace(/\\/g, "\\\\").replace(/'/g, "\\'") + "')";
+				if (id.startsWith("other:")) return "Other(" + id.slice(6) + ")";
+				if (id == "Control") return "ctrl";
+				return id;
+			}
+			const k = (id, dir) => "k(" + keyArg(id) + "," + dir + ")";
+			// Tap: modifiers pressed in order, main key clicked, modifiers released in reverse.
+			function writeTap(keys) {
+				if (!keys.length) return "";
+				const mods = keys.slice(0, -1);
+				return "[" + [...mods.map((m) => k(m, "p")), k(keys[keys.length - 1], "c"), ...[...mods].reverse().map((m) => k(m, "r"))].join(",") + "]";
+			}
+			const writeHoldDown = (keys) => (keys.length ? "[" + keys.map((id) => k(id, "p")).join(",") + "]" : "");
+			const writeHoldUp = (keys) =>
+				keys.length
+					? "[" +
+						[...keys]
+							.reverse()
+							.map((id) => k(id, "r"))
+							.join(",") +
+						"]"
+					: "";
+			const writeText = (text) =>
+				text ? '[t("' + text.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\n/g, "\\n").replace(/\r/g, "\\r").replace(/\t/g, "\\t") + '")]' : "";
+
+			// ───────────── View ─────────────
+			const h = (tag, attrs = {}, ...children) => {
+				const el = document.createElement(tag);
+				for (const [a, v] of Object.entries(attrs)) {
+					if (v == null || v === false) continue;
+					if (a.startsWith("on")) el.addEventListener(a.slice(2), v);
+					else if (a == "class") el.className = v;
+					else el.setAttribute(a, v === true ? "" : v);
+				}
+				for (const c of children.flat()) if (c != null && c !== false) el.append(c.nodeType ? c : document.createTextNode(c));
+				return el;
+			};
+			const svg = (html, size = 14) => {
+				const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+				s.setAttribute("width", size);
+				s.setAttribute("height", size);
+				s.setAttribute("viewBox", "0 0 16 16");
+				s.setAttribute("fill", "none");
+				s.setAttribute("aria-hidden", "true");
+				s.innerHTML = html;
+				return s;
+			};
+			const ICON_KEYBOARD =
+				'<rect x="1.5" y="3.5" width="13" height="9" rx="2" stroke="currentColor" stroke-width="1.3"/><path d="M4 6.5h.01M6.5 6.5h.01M9 6.5h.01M11.5 6.5h.01M5 9.5h6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>';
+			const ICON_X = '<path d="M4.5 4.5l7 7M11.5 4.5l-7 7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>';
+			const ICON_PLUS = '<path d="M8 3.5v9M3.5 8h9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>';
+			const ICON_INFO =
+				'<circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.2"/><path d="M8 7.2V11M8 5h.01" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>';
+
+			const comboChips = (keys) => keys.flatMap((id, n) => [n ? h("span", { class: "si-plus" }, "+") : null, h("span", { class: "si-kbd" }, keyLabel(id))]);
+			function stepChip(s) {
+				const kbd = (id) => h("span", { class: "si-kbd" }, keyLabel(id));
+				const tag = (t) => h("span", { class: "si-step-tag" }, t);
+				switch (s.kind) {
+					case "key":
+						return s.dir == "c" ? kbd(s.key) : h("span", { class: "si-step" }, tag(s.dir == "p" ? "Hold" : "Release"), kbd(s.key));
+					case "text":
+						return h("span", { class: "si-step", title: s.text }, tag("Type"), h("span", { class: "si-step-text" }, "“" + s.text + "”"));
+					case "button":
+						return h("span", { class: "si-step" }, s.button + (s.dir == "c" ? " click" : s.dir == "p" ? " button down" : " button up"));
+					case "move":
+						return h(
+							"span",
+							{ class: "si-step" },
+							s.rel ? `Move mouse by ${s.x >= 0 ? "+" : ""}${s.x}, ${s.y >= 0 ? "+" : ""}${s.y}` : `Move mouse to ${s.x}, ${s.y}`,
+						);
+					case "scroll":
+					case "smooth":
+						return h(
+							"span",
+							{ class: "si-step" },
+							`${s.kind == "smooth" ? "Smooth scroll" : "Scroll"} ${s.h ? (s.n < 0 ? "left" : "right") : s.n < 0 ? "up" : "down"} ${Math.abs(s.n)}`,
+						);
+					case "raw":
+						return h("span", { class: "si-step" }, tag(s.dir == "p" ? "Hold" : s.dir == "r" ? "Release" : "Press"), `key code ${s.code}`);
+					case "location":
+						return h("span", { class: "si-step" }, `Check pointer at ${s.x}, ${s.y}`);
+					case "display":
+						return h("span", { class: "si-step" }, `Check display ${s.x}×${s.y}`);
+				}
+			}
+			const stepChips = (steps) => steps.flatMap((s, n) => [n ? h("span", { class: "si-arrow" }, "→") : null, stepChip(s)]);
+			function describe(src) {
+				const c = classify(readSteps(src));
+				if (c.type == "raw") return [h("div", { class: "si-raw" }, src)];
+				if (c.type == "text") return [stepChip({ kind: "text", text: c.text })];
+				if (c.type == "combo") return comboChips(c.keys);
+				return stepChips(readSteps(src));
+			}
+
+			// Recorder state is global so re-rendering never loses an in-progress capture.
+			let recording = null; // slot id being recorded
+			let held = []; // keys currently held, in press order
+			let sawMain = false;
+			let onRecorded = null;
+
+			function recorder(slot, keys, onCommit, { customSrc } = {}) {
+				const active = recording == slot;
+				const box = h("div", {
+					class: "si-rec" + (active ? " recording" : "") + ((keys && keys.length) || customSrc ? " has-value" : ""),
+					tabindex: "0",
+					role: "button",
+					"aria-label": "Record shortcut",
+					"data-slot": slot,
+					onclick: (e) => {
+						if (e.target.closest(".si-icon-btn, select")) return;
+						startRecording(slot, onCommit);
+					},
+					onkeydown: (e) => {
+						if (recording != slot && (e.key == "Enter" || e.key == " ")) {
+							e.preventDefault();
+							startRecording(slot, onCommit);
+						}
+					},
+				});
+				let main;
+				if (active) {
+					main = h(
+						"div",
+						{ class: "si-rec-main" },
+						held.length ? comboChips(held) : null,
+						h("span", { class: "si-live" }, h("span", { class: "si-dot" }), held.length ? "…" : "Press a key or combination"),
+					);
+				} else if (customSrc) {
+					main = h("div", { class: "si-rec-main" }, describe(customSrc));
+				} else if (keys && keys.length) {
+					main = h("div", { class: "si-rec-main" }, comboChips(keys));
+				} else {
+					main = h("div", { class: "si-rec-main" }, h("span", { class: "si-placeholder" }, svg(ICON_KEYBOARD, 16), "Click to record a shortcut"));
+				}
+				box.append(main);
+				if (!active) {
+					const pick = h(
+						"select",
+						{
+							class: "si-more",
+							title: "Pick a key you can't press here",
+							"aria-label": "Pick a special key",
+							onchange: (e) => {
+								if (e.target.value) onCommit([e.target.value]);
+							},
+						},
+						h("option", { value: "" }, "More keys…"),
+						PICKABLE.map(([group, ids]) =>
+							h(
+								"optgroup",
+								{ label: group },
+								ids.map((id) => h("option", { value: id }, keyLabel(id))),
+							),
+						),
+					);
+					box.append(pick);
+					if ((keys && keys.length) || customSrc)
+						box.append(
+							h(
+								"button",
+								{
+									class: "si-icon-btn",
+									title: "Clear",
+									"aria-label": "Clear",
+									onclick: (e) => {
+										e.stopPropagation();
+										onCommit([]);
+									},
+								},
+								svg(ICON_X),
+							),
+						);
+				} else {
+					box.append(
+						h(
+							"button",
+							{
+								class: "si-link",
+								onclick: (e) => {
+									e.stopPropagation();
+									stopRecording();
+								},
+							},
+							"Cancel",
+						),
+					);
+				}
+				return box;
+			}
+			function startRecording(slot, onCommit) {
+				recording = slot;
+				held = [];
+				sawMain = false;
+				onRecorded = onCommit;
+				render();
+				document.querySelector(`.si-rec[data-slot="${slot}"]`)?.focus();
+			}
+			function stopRecording() {
+				recording = null;
+				held = [];
+				onRecorded = null;
+				render();
+			}
+			function commitRecording(keys) {
+				const cb = onRecorded;
+				recording = null;
+				held = [];
+				onRecorded = null;
+				cb?.(keys);
+			}
+			window.addEventListener(
+				"keydown",
+				(e) => {
+					if (!recording) return;
+					e.preventDefault();
+					e.stopPropagation();
+					if (e.repeat) return;
+					const id = codeToKey(e.code, e.key);
+					if (!id) return;
+					if (isModifier(id)) {
+						if (!held.includes(id)) held.push(id);
+						render();
+						return;
+					}
+					sawMain = true;
+					const mods = MODIFIERS.filter((m) => held.includes(m));
+					commitRecording([...mods, id]);
+				},
+				true,
+			);
+			window.addEventListener(
+				"keyup",
+				(e) => {
+					if (!recording) return;
+					e.preventDefault();
+					const id = codeToKey(e.code, e.key);
+					// A modifier on its own (e.g. just Shift) is recorded when it is released.
+					if (id && isModifier(id) && !sawMain && held.length) {
+						const order = MODIFIERS.filter((m) => held.includes(m) && m != id);
+						commitRecording([...order, id]);
+					}
+				},
+				true,
+			);
+			document.addEventListener("mousedown", (e) => {
+				if (recording && !e.target.closest(`.si-rec[data-slot="${recording}"]`)) stopRecording();
+			});
+			window.addEventListener("blur", () => recording && stopRecording());
+
+			// ───────────── Page state ─────────────
+			let fields = {};
+			let isEncoder = false;
+			let modeOverride = null; // chosen mode while the fields are still empty
+			let showRelease = false;
+			let memory = { keys: [], text: "" }; // restores the last shortcut / text when switching modes
+
+			function set(values) {
+				for (const [name, v] of Object.entries(values)) fields[name].value = v;
+				update();
+				render();
+			}
+			function currentMode() {
+				const d = classify(readSteps(fields.down.value));
+				const u = classify(readSteps(fields.up.value));
+				if (d.type == "press" && u.type == "release" && d.keys.length == u.keys.length && [...d.keys].reverse().every((x, n) => x == u.keys[n]))
+					return { mode: "hold", keys: d.keys };
+				if (d.type == "empty") return { mode: modeOverride ?? "tap", keys: [] };
+				if (d.type == "combo") return { mode: "tap", keys: d.keys };
+				if (d.type == "text") return { mode: "text", text: d.text };
+				return { mode: "custom" };
+			}
+			function switchMode(next) {
+				const cur = currentMode();
+				if (cur.mode == next) return;
+				if (cur.keys?.length) memory.keys = cur.keys;
+				if (cur.mode == "text") memory.text = cur.text ?? "";
+				modeOverride = next;
+				const fromHoldOrCustom = cur.mode == "hold" || cur.mode == "custom";
+				const up = fromHoldOrCustom ? "" : fields.up.value;
+				if (next == "tap") set({ down: writeTap(memory.keys), up });
+				else if (next == "hold") set({ down: writeHoldDown(memory.keys), up: writeHoldUp(memory.keys) });
+				else if (next == "text") set({ down: writeText(memory.text), up });
+			}
+
+			function render() {
+				const root = document.getElementById("friendly");
+				const focusedText = document.activeElement?.id == "si-text";
+				const caret = focusedText ? document.activeElement.selectionStart : null;
+				root.replaceChildren();
+				const cur = currentMode();
+				const pressedLabel = isEncoder ? "When the dial is pressed" : "When the key is pressed";
+				const releasedLabel = isEncoder ? "When the dial is released" : "When the key is released";
+
+				// Card 1: what happens on press
+				const seg = h(
+					"div",
+					{ class: "si-seg", role: "group", "aria-label": "Action type" },
+					[
+						["tap", "Shortcut"],
+						["hold", "Hold keys"],
+						["text", "Type text"],
+					].map(([m, label]) => h("button", { "aria-pressed": String(cur.mode == m), onclick: () => switchMode(m) }, label)),
+				);
+				const press = h(
+					"section",
+					{ class: "si-card" },
+					h(
+						"div",
+						{ class: "si-head" },
+						h(
+							"div",
+							{},
+							h("div", { class: "si-title" }, pressedLabel),
+							h(
+								"div",
+								{ class: "si-sub" },
+								{
+									tap: "Taps a key or shortcut once.",
+									hold: "Holds the keys down until you let go.",
+									text: "Types the text exactly as written.",
+									custom: "Runs a custom input script.",
+								}[cur.mode],
+							),
+						),
+						seg,
+					),
+				);
+				if (cur.mode == "tap" || cur.mode == "hold") {
+					press.append(
+						recorder("down", cur.keys, (keys) => {
+							modeOverride = cur.mode;
+							if (keys.length) memory.keys = keys;
+							if (cur.mode == "hold") set({ down: writeHoldDown(keys), up: writeHoldUp(keys) });
+							else set({ down: writeTap(keys) });
+						}),
+					);
+					if (cur.mode == "hold")
+						press.append(
+							h(
+								"div",
+								{ class: "si-hint" },
+								svg(ICON_INFO, 13),
+								h(
+									"span",
+									{},
+									"Pressed when the key goes ",
+									h("b", {}, "down"),
+									" and released automatically when you ",
+									h("b", {}, "let go"),
+									" — ideal for aiming and movement keys.",
+								),
+							),
+						);
+				} else if (cur.mode == "text") {
+					const input = h("input", {
+						id: "si-text",
+						class: "si-text",
+						type: "text",
+						placeholder: "Text to type, e.g. gg wp",
+						spellcheck: "false",
+						oninput: (e) => {
+							memory.text = e.target.value;
+							modeOverride = "text";
+							fields.down.value = writeText(e.target.value);
+							update();
+						},
+					});
+					input.value = cur.text ?? "";
+					press.append(input);
+				} else {
+					press.append(
+						h("div", { class: "si-rec has-value", style: "cursor: default" }, h("div", { class: "si-rec-main" }, describe(fields.down.value))),
+						h(
+							"div",
+							{ class: "si-hint" },
+							svg(ICON_INFO, 13),
+							h("span", {}, "This key runs a custom input script. Edit it under ", h("b", {}, "Advanced"), ", or pick a type above to replace it."),
+						),
+					);
+				}
+				root.append(press);
+
+				// Card 2: optional key-up action (not used in hold mode, which manages key-up itself)
+				if (cur.mode != "hold") {
+					const upValue = fields.up.value;
+					const upClass = classify(readSteps(upValue));
+					if (upClass.type == "empty" && !showRelease && recording != "up") {
+						root.append(
+							h(
+								"button",
+								{ class: "si-add", onclick: () => ((showRelease = true), render()) },
+								svg(ICON_PLUS),
+								"Add a key-up action",
+								h("span", { class: "si-sub", style: "margin: 0 0 0 auto; font-weight: 400" }, "Optional"),
+							),
+						);
+						root.lastChild.style.marginBottom = "6px";
+					} else {
+						root.append(
+							h(
+								"section",
+								{ class: "si-card" },
+								h(
+									"div",
+									{ class: "si-head" },
+									h("div", {}, h("div", { class: "si-title" }, releasedLabel), h("div", { class: "si-sub" }, "Optional — runs when you let go.")),
+									h("button", { class: "si-link", onclick: () => ((showRelease = false), set({ up: "" })) }, "Remove"),
+								),
+								recorder("up", upClass.type == "combo" ? upClass.keys : [], (keys) => set({ up: writeTap(keys) }), {
+									customSrc: upClass.type == "combo" || upClass.type == "empty" ? null : upValue,
+								}),
+							),
+						);
+					}
+				}
+
+				// Dial rotation (encoders only)
+				if (isEncoder) {
+					for (const [slot, label] of [
+						["anticlockwise", "When the dial turns left"],
+						["clockwise", "When the dial turns right"],
+					]) {
+						const c = classify(readSteps(fields[slot].value));
+						root.append(
+							h(
+								"section",
+								{ class: "si-card" },
+								h("div", { class: "si-head" }, h("div", {}, h("div", { class: "si-title" }, label), h("div", { class: "si-sub" }, "Runs once per detent."))),
+								recorder(slot, c.type == "combo" ? c.keys : [], (keys) => set({ [slot]: writeTap(keys) }), {
+									customSrc: c.type == "combo" || c.type == "empty" ? null : fields[slot].value,
+								}),
+							),
+						);
+					}
+				}
+
+				if (focusedText) {
+					const t = document.getElementById("si-text");
+					t?.focus();
+					t?.setSelectionRange(caret, caret);
+				}
+			}
 
 			function connectElgatoStreamDeckSocket(inPort, inPropertyInspectorUUID, inRegisterEvent, inInfo, inActionInfo) {
 				const websocket = new WebSocket("ws://127.0.0.1:" + inPort);
@@ -24,9 +1210,11 @@
 				anticlockwise.value = inActionInfo.payload.settings.anticlockwise ?? "";
 				const clockwise = document.getElementById("clockwise");
 				clockwise.value = inActionInfo.payload.settings.clockwise ?? "";
+				fields = { down, up, anticlockwise, clockwise };
 
 				if (inActionInfo.payload.controller == "Encoder") {
-					document.getElementById("encoder").style.display = "block";
+					isEncoder = true;
+					document.getElementById("encoder").hidden = false;
 					document.getElementById("down-label").innerText = "Dial down";
 					document.getElementById("up-label").innerText = "Dial up";
 					down.placeholder = down.placeholder.replace("key", "dial");
@@ -47,6 +1235,7 @@
 						}),
 					);
 				};
+				for (const field of Object.values(fields)) field.addEventListener("input", () => render());
 
 				websocket.onmessage = (event) => {
 					const data = JSON.parse(event.data);
@@ -59,68 +1248,92 @@
 						}
 					}
 				};
+
+				render();
 			}
 		</script>
-		<link rel="stylesheet" href="sdpi.css" />
 	</head>
 	<body>
-		<div id="error" style="display: none; padding: 8px 18px 8px 12px; color: lightcoral"></div>
-		<div class="sdpi-item">
-			<div class="sdpi-item-label" id="down-label">Key down</div>
-			<input id="down" oninput="update()" class="sdpi-item-value" style="font-family: monospace" placeholder="Input to be executed on key down" />
-		</div>
-		<div class="sdpi-item">
-			<div class="sdpi-item-label" id="up-label">Key up</div>
-			<input id="up" oninput="update()" class="sdpi-item-value" style="font-family: monospace" placeholder="Input to be executed on key up" />
-		</div>
-		<div id="encoder" style="display: none">
-			<div class="sdpi-item">
-				<div class="sdpi-item-label">Dial rotate anticlockwise</div>
-				<input
-					id="anticlockwise"
-					oninput="update()"
-					class="sdpi-item-value"
-					style="font-family: monospace"
-					placeholder="Input to be executed on dial rotate anticlockwise"
-				/>
+		<div
+			id="error"
+			style="
+				display: none;
+				margin-bottom: 8px;
+				padding: 8px 12px;
+				color: #f2a3a3;
+				background: rgba(239, 68, 68, 0.08);
+				border: 1px solid rgba(239, 68, 68, 0.25);
+				border-radius: 9px;
+			"
+		></div>
+		<div id="friendly"></div>
+		<details class="si-adv" id="advanced">
+			<summary>
+				<svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+					<path d="M4.5 2.5 8 6l-3.5 3.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+				</svg>
+				Advanced (raw input script)
+				<span class="si-adv-tag">For power users</span>
+			</summary>
+			<div class="si-adv-body">
+				<div class="si-field">
+					<label for="down" id="down-label">Key down</label>
+					<input id="down" oninput="update()" class="sdpi-item-value" spellcheck="false" placeholder="Input to be executed on key down" />
+				</div>
+				<div class="si-field">
+					<label for="up" id="up-label">Key up</label>
+					<input id="up" oninput="update()" class="sdpi-item-value" spellcheck="false" placeholder="Input to be executed on key up" />
+				</div>
+				<div id="encoder" hidden>
+					<div class="si-field">
+						<label for="anticlockwise">Rotate anticlockwise</label>
+						<input
+							id="anticlockwise"
+							oninput="update()"
+							class="sdpi-item-value"
+							spellcheck="false"
+							placeholder="Input to be executed on dial rotate anticlockwise"
+						/>
+					</div>
+					<div class="si-field">
+						<label for="clockwise">Rotate clockwise</label>
+						<input id="clockwise" oninput="update()" class="sdpi-item-value" spellcheck="false" placeholder="Input to be executed on dial rotate clockwise" />
+					</div>
+				</div>
+
+				<div class="si-ref-title">Script reference</div>
+				<dl class="si-ref">
+					<dt><code>[ … , … ]</code></dt>
+					<dd>A script is a list of steps that run in order.</dd>
+					<dt><code>k(key)</code></dt>
+					<dd>
+						Tap a key. Add <code>p</code> to press, <code>r</code> to release or <code>c</code> to click (default), e.g. <code>k(Shift,p)</code>. Use
+						<code>uni('a')</code> for characters, or a name such as <code>Return</code>, <code>Tab</code>, <code>Space</code>, <code>Escape</code>,
+						<code>UpArrow</code>, <code>F5</code>, <code>ctrl</code>, <code>Shift</code>, <code>Alt</code>, <code>Meta</code>.
+					</dd>
+					<dt><code>t("text")</code></dt>
+					<dd>Type a piece of text.</dd>
+					<dt><code>b(l)</code></dt>
+					<dd>Mouse button: <code>l</code>, <code>r</code> or <code>m</code>, with an optional <code>p</code> / <code>r</code> / <code>c</code>.</dd>
+					<dt><code>m(x, y, r)</code></dt>
+					<dd>Move the mouse — <code>r</code> moves relative to the pointer, <code>a</code> (default) to an absolute position.</dd>
+					<dt><code>s(5)</code></dt>
+					<dd>Scroll by 5 steps (negative scrolls up). Add <code>h</code> for horizontal; <code>ss(…)</code> scrolls smoothly.</dd>
+				</dl>
+				<div class="si-ref-example">
+					Example
+					<code>[k(ctrl,p),k(uni('c'),c),k(ctrl,r)]</code>
+					<span>presses</span>
+					<span class="si-kbd">Ctrl</span><span class="si-plus">+</span><span class="si-kbd">C</span>
+				</div>
+				<p style="margin: 10px 0 0; color: #6b727c; font-size: 11.5px; line-height: 1.5">
+					Full lists:
+					<span class="si-ext" onclick="window.open('https://github.com/enigo-rs/enigo/blob/v0.5.0/src/keycodes.rs', '_blank')">key names</span>
+					·
+					<span class="si-ext" onclick="window.open('https://github.com/enigo-rs/enigo/blob/v0.5.0/src/lib.rs', '_blank')">buttons, directions &amp; axes</span
+					>. Some keys are only available on certain operating systems.
+				</p>
 			</div>
-			<div class="sdpi-item">
-				<div class="sdpi-item-label">Dial rotate clockwise</div>
-				<input
-					id="clockwise"
-					oninput="update()"
-					class="sdpi-item-value"
-					style="font-family: monospace"
-					placeholder="Input to be executed on dial rotate clockwise"
-				/>
-			</div>
-		</div>
-		<details open>
-			<summary style="margin-bottom: 0.25rem; font-size: 1.25rem">Details</summary>
-			<code style="word-break: break-all">[t("hello world!"),m(10,10,r),s(5),b(l),k(ctrl,p),k(uni('a')),k(ctrl,r)]</code>
-			<p>The example above becomes something like this:</p>
-			<!-- prettier-ignore -->
-			<code style="white-space: pre;">[
-	Text("hello world!"),
-	MoveMouse(10, 10, Relative),
-	Scroll(5, Vertical),
-	Button(Left, Click),
-	Key(Control, Press),
-	Key(Unicode('a'), Click),
-	Key(Control, Release),
-]</code>
-			<p>
-				As you can see, <code>Vertical</code> is the default for the <code>Scroll</code> action if an axis is not specified, <code>Click</code> (press followed
-				by release) is the default for the <code>Button</code> and <code>Key</code> actions if a direction is not specified, and so on.
-			</p>
-			<!-- prettier-ignore -->
-			<p>
-				You can find a list of all of the keycodes
-				<span style="color: dodgerblue; cursor: pointer;" onclick="window.open('https://github.com/enigo-rs/enigo/blob/v0.5.0/src/keycodes.rs', '_blank');">here</span>.
-				Please note that not all keycodes are available on all operating systems, as is marked on each such keycode on the line above it.
-				You can find the possible buttons, directions, axis and coordinate types
-				<span style="color: dodgerblue; cursor: pointer;" onclick="window.open('https://github.com/enigo-rs/enigo/blob/v0.5.0/src/lib.rs', '_blank');">here</span>.
-			</p>
 		</details>
 	</body>
 </html>
