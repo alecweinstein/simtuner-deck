@@ -20,6 +20,14 @@ pub async fn register_device(uuid: &str, mut event: PayloadEvent<crate::shared::
 			}
 		}
 
+		log::info!(
+			"Device registered: {} \"{}\" ({} rows x {} columns), {} deck(s) now connected",
+			event.payload.id,
+			event.payload.name,
+			event.payload.rows,
+			event.payload.columns,
+			DEVICES.len() + usize::from(!DEVICES.contains_key(&event.payload.id))
+		);
 		event.payload.plugin = uuid.to_owned();
 		let _ = crate::events::outbound::devices::device_did_connect(&event.payload.id, (&event.payload).into()).await;
 		DEVICES.insert(event.payload.id.clone(), event.payload.clone());
@@ -40,6 +48,11 @@ pub async fn register_device(uuid: &str, mut event: PayloadEvent<crate::shared::
 		{
 			let _ = crate::events::outbound::will_appear::will_appear(instance).await;
 		}
+		drop(locks);
+
+		// A fresh start re-initialises the deck a second time once everything has settled; do the
+		// same here so an unplugged and replugged deck fully recovers without restarting Sim Deck.
+		crate::replug::reinit_after_register(event.payload.id.clone());
 
 		Ok(())
 	} else {
@@ -83,6 +96,7 @@ pub async fn deregister_device(uuid: &str, event: PayloadEvent<String>) -> Resul
 
 		let _ = crate::events::outbound::devices::device_did_disconnect(&event.payload).await;
 		DEVICES.remove(&event.payload);
+		log::info!("Device deregistered: {}, {} deck(s) still connected", event.payload, DEVICES.len());
 		crate::device_sleep::deregister_device(&event.payload);
 		crate::events::frontend::update_devices().await;
 
@@ -102,11 +116,17 @@ pub async fn key_down(event: PayloadEvent<PressPayload>) -> Result<(), anyhow::E
 	if crate::device_sleep::note_activity(&event.payload.device).await.unwrap_or(false) {
 		return Ok(());
 	}
+	if crate::device_test::on_key(&event.payload.device, event.payload.position, true) {
+		return Ok(());
+	}
 	crate::events::outbound::keypad::key_down(&event.payload.device, event.payload.position).await
 }
 
 pub async fn key_up(event: PayloadEvent<PressPayload>) -> Result<(), anyhow::Error> {
 	if crate::device_sleep::note_activity(&event.payload.device).await.unwrap_or(false) {
+		return Ok(());
+	}
+	if crate::device_test::on_key(&event.payload.device, event.payload.position, false) {
 		return Ok(());
 	}
 	crate::events::outbound::keypad::key_up(&event.payload.device, event.payload.position).await

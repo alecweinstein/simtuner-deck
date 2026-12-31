@@ -10,6 +10,11 @@ pub struct OpenUrlEvent {
 }
 
 pub async fn open_url(event: PayloadEvent<OpenUrlEvent>) -> Result<(), anyhow::Error> {
+	// Sim Deck: the strip's ACTIVATE tile opens the license screen in-process
+	// (and a key in such a link must never reach the log).
+	if crate::license::handle_activate_url(&event.payload.url) {
+		return Ok(());
+	}
 	log::debug!("Opening URL {}", event.payload.url);
 	open::that_detached(event.payload.url)?;
 	Ok(())
@@ -49,6 +54,7 @@ pub struct SwitchProfileEvent {
 }
 
 pub async fn switch_profile(event: SwitchProfileEvent) -> Result<(), anyhow::Error> {
+	crate::device_test::note_switch(&event.device, &event.profile);
 	let app_handle = crate::APP_HANDLE.get().unwrap();
 	app_handle.get_webview_window("main").unwrap().emit("switch_profile", event)?;
 	Ok(())

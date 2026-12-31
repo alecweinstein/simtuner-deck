@@ -57,6 +57,7 @@ pub fn deregister_device(device: &str) {
 }
 
 pub async fn sleep_device(device: String) -> Result<(), anyhow::Error> {
+	log::info!("Device {device} sleeping (screen off)");
 	crate::events::outbound::devices::set_device_brightness(&device, 0).await?;
 	SLEEPING_DEVICES.insert(device, ());
 	Ok(())
@@ -86,6 +87,7 @@ async fn sleep_idle_devices() -> Result<(), anyhow::Error> {
 
 pub async fn wake_device(device: &str) -> Result<bool, anyhow::Error> {
 	if SLEEPING_DEVICES.remove(device).is_some() {
+		log::info!("Device {device} waking");
 		let brightness = crate::store::get_settings().value.brightness;
 		crate::events::outbound::devices::set_device_brightness(device, brightness).await?;
 		return Ok(true);
