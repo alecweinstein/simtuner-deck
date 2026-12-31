@@ -1,4 +1,5 @@
 import type { Action } from "./Action.ts";
+import type { PresetPayload } from "./actionSections.ts";
 import type { Context } from "./Context.ts";
 
 import { type Writable, writable } from "svelte/store";
@@ -24,5 +25,6 @@ document.addEventListener("keydown", (event) => {
 });
 globalThis.addEventListener("blur", () => openContextMenu.set(null));
 
-export type CopiedItem = { type: "instance"; source: Context } | { type: "action"; action: Action };
+/** `preset` carries the settings and key art of a sim preset from the Actions sidebar (see actionSections.ts). */
+export type CopiedItem = { type: "instance"; source: Context } | { type: "action"; action: Action; preset?: PresetPayload };
 export const copiedItem: Writable<CopiedItem | null> = writable(null);
