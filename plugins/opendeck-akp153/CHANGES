@@ -1,0 +1,13 @@
+Sim Deck modifications to opendeck-akp153
+Date: 2026-11-16
+Author: Sim Tuner
+Base: https://github.com/alecweinstein/simtuner-deck-akp153 (fork of 4ndv/opendeck-akp153, GPL-3.0-or-later)
+
+Modified files (GPL-3.0 §5(a)):
+
+- src/mappings.rs — Kind::human_name for AKP153, AKP153E (VID:PID 0300:1010), and AKP153E rev. 2 (0300:3010) returns "Sim Deck". id_suffix and the device id format in src/watcher.rs are not modified, so profile folder keys stay the same.
+- manifest.json — plugin name "Sim Deck", author "Sim Tuner", description credits Andrey Viktorov. Version 0.11.3 so OpenDeck replaces an installed 0.11.2 copy.
+- Cargo.toml — package version 0.11.3.
+- src/device.rs (2026-11-19, 0.11.3) — device_flush_task flushes at most 80 ms after the first pending key image (wait_flush_window), still after a 50 ms pause when images stop; before, images arriving faster than every 50 ms (a replay video) postponed the flush indefinitely and the keys froze. "Setting image for button" and "Flushing pending updates" log at debug level instead of info.
+
+Other device kinds (AKP153R, Mirabox, and the rest) keep their previous display names.

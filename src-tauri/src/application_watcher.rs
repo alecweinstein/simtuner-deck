@@ -27,8 +27,29 @@ pub fn init_application_watcher() {
 	tokio::spawn(async move {
 		let mut previous = String::new();
 		let app_handle = crate::APP_HANDLE.get().unwrap();
+		// Sim Deck 2.16.0: auto-learn the sim window (see simfocus.rs).
+		let mut previous_window = String::new();
+		let mut ticks: u32 = 0;
 		loop {
+			ticks = ticks.wrapping_add(1);
 			let app_name = if let Ok(win) = get_active_window() {
+				let window_key = format!("{}\u{1}{}", win.process_id, win.title);
+				if window_key != previous_window || ticks % 8 == 0 {
+					previous_window = window_key;
+					let mut pages = Vec::new();
+					{
+						let mut stores = crate::store::profiles::DEVICE_STORES.write().await;
+						for value in crate::shared::DEVICES.iter() {
+							if let Ok(p) = stores.get_selected_profile(value.key()) {
+								pages.push(p.to_owned());
+							}
+						}
+					}
+					let exe = win.process_path.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
+					let title = win.title.clone();
+					let pid = win.process_id as u32;
+					let _ = tokio::task::spawn_blocking(move || crate::simfocus::observe_foreground(&exe, &title, pid, &pages)).await;
+				}
 				let mut applications = APPLICATIONS.write().await;
 				if !applications.contains(&win.app_name) && !win.app_name.to_lowercase().starts_with(&crate::shared::PRODUCT_NAME.to_lowercase()) && !win.app_name.trim().is_empty() {
 					applications.push(win.app_name.clone());
