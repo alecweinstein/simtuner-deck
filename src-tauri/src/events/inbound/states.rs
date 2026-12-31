@@ -66,8 +66,14 @@ pub async fn set_title(event: ContextAndPayloadEvent<SetTitlePayload>) -> Result
 
 pub async fn set_image(mut event: ContextAndPayloadEvent<SetImagePayload>) -> Result<(), anyhow::Error> {
 	let mut locks = acquire_locks_mut().await;
+	let mut persist = true;
 
 	if let Some(instance) = get_instance_mut(&event.context, &mut locks).await? {
+		// Sim Deck: the Camera Replay key streams video frames (up to ~8/s)
+		// and the Face Impact key repaints on every shot; both are live-only,
+		// so they must not mark the profile for saving.
+		persist = !is_live_only_image_action(&instance.action.uuid);
+		crate::device_test::note_plugin_image(&event.context.device, &instance.action.plugin, &event.context.to_string());
 		if let Some(image) = &event.payload.image {
 			if image.trim().is_empty() {
 				event.payload.image = None;
@@ -97,8 +103,27 @@ pub async fn set_image(mut event: ContextAndPayloadEvent<SetImagePayload>) -> Re
 		update_state(crate::APP_HANDLE.get().unwrap(), instance.context.clone(), &mut locks).await?;
 	}
 
-	mark_profile_stale(&event.context.device, &mut locks).await?;
+	if persist {
+		mark_profile_stale(&event.context.device, &mut locks).await?;
+	}
 	Ok(())
+}
+
+/// Actions whose setImage is live-only (video frames, per-shot repaints):
+/// not worth writing to disk.
+fn is_live_only_image_action(uuid: &str) -> bool {
+	matches!(uuid, "com.simtuner.golfdeck.strip.replay" | "com.simtuner.golfdeck.strip.impact")
+}
+
+#[cfg(test)]
+mod live_only_tests {
+	#[test]
+	fn only_the_replay_and_impact_keys_are_live_only() {
+		assert!(super::is_live_only_image_action("com.simtuner.golfdeck.strip.replay"));
+		assert!(super::is_live_only_image_action("com.simtuner.golfdeck.strip.impact"));
+		assert!(!super::is_live_only_image_action("com.simtuner.golfdeck.strip.club"));
+		assert!(!super::is_live_only_image_action("com.amansprojects.starterpack.inputsimulation"));
+	}
 }
 
 pub async fn set_feedback(event: ContextAndPayloadEvent<Value>) -> Result<(), anyhow::Error> {
