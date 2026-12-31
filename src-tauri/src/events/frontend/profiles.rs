@@ -20,7 +20,12 @@ pub async fn get_selected_profile(device: String) -> Result<crate::shared::Profi
 	let selected_profile = locks.device_stores.get_selected_profile(&device)?;
 	let profile = locks.profile_stores.get_profile_store(&DEVICES.get(&device).unwrap(), &selected_profile)?;
 
-	Ok(profile.value.clone())
+	// The profile may have been loaded before every plugin's manifest was read; resolve property inspectors again.
+	let mut value = profile.value.clone();
+	let categories = crate::shared::CATEGORIES.read().await;
+	let actions = categories.values().flat_map(|v| v.actions.iter()).collect::<Vec<_>>();
+	crate::store::profiles::refresh_property_inspectors(&mut value, &actions);
+	Ok(value)
 }
 
 #[allow(clippy::flat_map_identity)]
