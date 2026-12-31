@@ -10,6 +10,7 @@ export type Settings = {
 	separatewine: boolean;
 	developer: boolean;
 	disableelgato: boolean;
+	autofocus_sim: boolean;
 };
 
 import { invoke } from "@tauri-apps/api/core";

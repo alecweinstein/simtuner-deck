@@ -59,10 +59,10 @@
 				"title": "Sim Deck",
 				"fullscreen": false,
 				"resizable": true,
-				"width": 800,
-				"height": 600,
-				"minWidth": 800,
-				"minHeight": 600,
+				"width": 720,
+				"height": 540,
+				"minWidth": 720,
+				"minHeight": 540,
 				"center": true,
 				"dragDropEnabled": false
 			}
