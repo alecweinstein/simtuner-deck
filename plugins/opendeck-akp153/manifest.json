@@ -1,0 +1,19 @@
+{
+  "Name": "Sim Deck",
+  "Description": "Sim Deck device support for Ajazz AKP153 and AKP153E. Based on opendeck-akp153 by Andrey Viktorov (GPL-3.0-or-later).",
+  "Author": "Sim Tuner",
+  "Version": "0.11.2",
+  "PluginUUID": "st.lynx.plugins.opendeck-akp153",
+  "CodePathLin": "opendeck-akp153-linux",
+  "CodePathMac": "opendeck-akp153-mac",
+  "CodePathWin": "opendeck-akp153-win.exe",
+  "Icon": "assets/icon",
+  "Category": "Hardware",
+  "OS": [
+    { "Platform": "linux" },
+    { "Platform": "mac", "MinimumVersion": "11.3" },
+    { "Platform": "windows", "MinimumVersion": "10" }
+  ],
+  "Actions": [],
+  "DeviceNamespace": "99"
+}
