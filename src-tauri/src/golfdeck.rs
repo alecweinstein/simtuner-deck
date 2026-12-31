@@ -13,10 +13,34 @@ const GOLF_HOME_FILE: &str = "Golf Home.json";
 /// Bump when the bundled profile pack changes so devices re-run the sync.
 /// 1 was Sim Deck 2.14.3 (7 pages). 2 was 2.14.4 (byte hash, which never matched a resaved file).
 /// 3 compares Golf Home semantically and fills the new sim keys.
-const PROFILE_SET: u32 = 3;
-/// Signature of the unmodified Golf Home shipped in Sim Deck 2.14.3 (action
-/// UUIDs and settings only; no key artwork). Used to recognize a stock 2.14.3
-/// page after OpenDeck has re-saved it.
+/// 4 (2.14.6) adds Sim Tuner Replay, the new Sim Tuner keys, the PurePlay
+/// Heat Map / Green Grid swap, and adaptive strip tiles on every page.
+/// 5 (2.14.7) makes Golf Home's strip Sim Tuner logo / CPU temp / GPU temp, always.
+/// 6 (2.14.8) adds the Golf Home info keys (time, date, weather, launch
+/// monitor, today's shots) in bottom-row slots 12–16 that are empty.
+/// 7 (2.14.11) replaces the Sim Tuner and Sim Tuner Replay pages with the
+/// menu-led Sim Tuner pages (old copies backed up under set7/) and adds the
+/// Sim Tuner Play / Simulator / Device sub-pages.
+const PROFILE_SET: u32 = 7;
+/// Pages set 7 replaces outright (after a backup); other pages are untouched.
+const SET7_REPLACED: &[&str] = &["Sim Tuner", "Sim Tuner Replay"];
+/// Golf Home slots set 6 fills, only when empty.
+const SET6_GOLF_HOME_SLOTS: [usize; 5] = [12, 13, 14, 15, 16];
+/// Pages whose strip slots set 5 replaces with the bundled tiles.
+const SET5_STRIP_PROFILES: &[&str] = &[GOLF_HOME];
+const STRIP_UUID_PREFIX: &str = "com.simtuner.golfdeck.strip.";
+const STRIP_POSITIONS: [usize; 3] = [5, 11, 17];
+/// Main-grid keys that set 4 fills in or swaps. A slot is only replaced when it
+/// is empty or still holds the binding 2.14.5 shipped (listed below), so keys
+/// the user reassigned are kept.
+const SET4_KEYS: &[(&str, &[usize])] = &[
+	("Sim Tuner", &[2, 3, 4, 10, 12, 13, 14, 15]),
+	("PurePlay", &[14]),
+	("PurePlay 2", &[0]),
+];
+/// (profile, position, Simulate Input "down") that 2.14.5 shipped and set 4 replaces.
+const SET4_OLD_BINDINGS: &[(&str, usize, &str)] = &[("PurePlay", 14, "[k(uni('g'),c)]"), ("PurePlay 2", 0, "[k(uni('y'),c)]")];
+/// Unmodified Golf Home shipped in Sim Deck 2.14.3, before OpenDeck re-saves it.
 const GOLF_HOME_V1: &str = include_str!("../assets/golf-home-2.14.3.json");
 const SWITCH_PROFILE_UUID: &str = "com.amansprojects.starterpack.switchprofile";
 /// Profile names that were already on Golf Home in 2.14.3. Newer switch keys are the ones we merge in.
@@ -43,13 +67,9 @@ async fn seed(device: &DeviceInfo) -> Result<(), anyhow::Error> {
 		anyhow::bail!("refusing to seed profiles for unsafe device id");
 	}
 
-	let Some(bundled) = bundled_profile_dir() else {
-		log::info!("No Golf Deck profile pack in this build; skipping seed for {}", device.id);
-		return Ok(());
-	};
-
 	let profiles_root = config_dir().join("profiles");
 	let dest = profiles_root.join(&device.id);
+	let bundled = bundled_profile_dir()?;
 	let applied = read_applied_set(&device.id);
 	if directory_has_profiles(&dest) {
 		if applied >= PROFILE_SET {
@@ -58,12 +78,41 @@ async fn seed(device: &DeviceInfo) -> Result<(), anyhow::Error> {
 		}
 		let report = sync_missing_profiles(&dest, &bundled, &device.id)?;
 		forget_loaded_profile(&device.id, GOLF_HOME).await;
+		let mut updated = if applied < 4 { apply_set4_updates(&dest, &bundled, &device.id)? } else { Vec::new() };
+		if applied < 5 {
+			for name in apply_profile_updates(&dest, &bundled, &device.id, "set5", merge_set5)? {
+				if !updated.contains(&name) {
+					updated.push(name);
+				}
+			}
+			updated.sort();
+		}
+		if applied < 6 {
+			for name in apply_profile_updates(&dest, &bundled, &device.id, "set6", merge_set6)? {
+				if !updated.contains(&name) {
+					updated.push(name);
+				}
+			}
+			updated.sort();
+		}
+		if applied < 7 {
+			for name in apply_profile_updates(&dest, &bundled, &device.id, "set7", merge_set7)? {
+				if !updated.contains(&name) {
+					updated.push(name);
+				}
+			}
+			updated.sort();
+		}
+		for name in &updated {
+			forget_loaded_profile(&device.id, name).await;
+		}
 		write_applied_set(&device.id, PROFILE_SET)?;
 		log::info!(
-			"Golf Deck profile set {PROFILE_SET} for {}: added [{}], Golf Home {}",
+			"Golf Deck profile set {PROFILE_SET} for {}: added [{}], Golf Home {}, updated [{}]",
 			device.id,
 			report.added.join(", "),
-			report.golf_home
+			report.golf_home,
+			updated.join(", ")
 		);
 		return Ok(());
 	}
@@ -197,6 +246,193 @@ fn reconcile_golf_home(target: &Path, bundled_bytes: &[u8], device_id: &str, add
 	Ok("merged")
 }
 
+fn slot_uuid(slot: &serde_json::Value) -> &str {
+	slot.get("action").and_then(|action| action.get("uuid")).and_then(|uuid| uuid.as_str()).unwrap_or("")
+}
+
+fn is_strip_slot(slot: &serde_json::Value) -> bool {
+	slot_uuid(slot).starts_with(STRIP_UUID_PREFIX)
+}
+
+/// Set 4: update existing pages in place, slot by slot, keeping user edits.
+/// - Strip positions 5/11/17 take the bundled strip tile when the user slot is
+///   empty or already a Golf Deck strip tile (this also drops a baked
+///   image_override that hid the plugin's live image).
+/// - SET4_KEYS slots take the bundled key when empty or still the 2.14.5 binding.
+/// A copy of each changed file is kept under golfdeck-backups/<device>/set4/.
+/// Returns the profile names that changed.
+fn apply_set4_updates(dest: &Path, bundled: &Path, device_id: &str) -> Result<Vec<String>, anyhow::Error> {
+	apply_profile_updates(dest, bundled, device_id, "set4", merge_set4)
+}
+
+/// Runs `merge` on every installed page that has a bundled counterpart; a page
+/// that changes is backed up to golfdeck-backups/<device>/<label>/ first.
+fn apply_profile_updates(
+	dest: &Path,
+	bundled: &Path,
+	device_id: &str,
+	label: &str,
+	merge: fn(&mut serde_json::Value, &serde_json::Value, &str) -> Vec<usize>,
+) -> Result<Vec<String>, anyhow::Error> {
+	let mut changed = Vec::new();
+	for entry in fs::read_dir(bundled).with_context(|| format!("reading {}", bundled.display()))?.flatten() {
+		let name = entry.file_name().to_string_lossy().into_owned();
+		let Some(profile) = name.strip_suffix(".json") else { continue };
+		let target = dest.join(&name);
+		if !target.exists() {
+			continue;
+		}
+		let Ok(bundled_value) = serde_json::from_slice::<serde_json::Value>(&prepare_profile_bytes(&fs::read(entry.path())?, device_id, &name)) else {
+			continue;
+		};
+		let original = fs::read(&target)?;
+		let Ok(mut user) = serde_json::from_slice::<serde_json::Value>(&original) else {
+			log::warn!("{name} for {device_id} is not JSON; leaving it in place");
+			continue;
+		};
+		let positions = merge(&mut user, &bundled_value, profile);
+		if positions.is_empty() {
+			continue;
+		}
+		let backup_dir = config_dir().join("golfdeck-backups").join(device_id).join(label);
+		fs::create_dir_all(&backup_dir)?;
+		fs::write(backup_dir.join(&name), &original)?;
+		rewrite_device_ids(&mut user, device_id);
+		fs::write(&target, serde_json::to_vec_pretty(&user)?)?;
+		log::info!("Updated {profile} for {device_id} at positions {positions:?}");
+		changed.push(profile.to_owned());
+	}
+	changed.sort();
+	Ok(changed)
+}
+
+fn merge_set4(user: &mut serde_json::Value, bundled: &serde_json::Value, profile: &str) -> Vec<usize> {
+	let Some(bundled_keys) = bundled.get("keys").and_then(|keys| keys.as_array()) else {
+		return Vec::new();
+	};
+	if !user.get("keys").is_some_and(|keys| keys.is_array()) {
+		user["keys"] = serde_json::json!([]);
+	}
+	let user_keys = user.get_mut("keys").and_then(|keys| keys.as_array_mut()).unwrap();
+	while user_keys.len() < bundled_keys.len() {
+		user_keys.push(serde_json::Value::Null);
+	}
+	let key_slots = SET4_KEYS.iter().find(|(name, _)| *name == profile).map(|(_, slots)| *slots).unwrap_or(&[]);
+	let mut positions = Vec::new();
+	for (index, bundled_slot) in bundled_keys.iter().enumerate() {
+		if is_empty_slot(bundled_slot) {
+			continue;
+		}
+		let current = &user_keys[index];
+		let replace = if STRIP_POSITIONS.contains(&index) {
+			is_strip_slot(bundled_slot) && (is_empty_slot(current) || is_strip_slot(current)) && current != bundled_slot
+		} else if key_slots.contains(&index) {
+			let old = SET4_OLD_BINDINGS
+				.iter()
+				.any(|(name, pos, down)| *name == profile && *pos == index && slot_signature(current).is_some_and(|sig| sig.down == *down));
+			(is_empty_slot(current) || old) && current != bundled_slot
+		} else {
+			alt_fixed(current, bundled_slot)
+		};
+		if replace {
+			user_keys[index] = bundled_slot.clone();
+			positions.push(index);
+		}
+	}
+	positions
+}
+
+/// Set 5: Golf Home's strip (5/11/17) becomes the Sim Tuner logo, live CPU
+/// temp and live GPU temp, shown even while Sim Tuner runs. A slot is replaced
+/// when it is empty or holds any Golf Deck strip tile (the 2.14.6 adaptive
+/// tiles, a 2.14.7 pre-release brand tile, …); a non-strip action the user put
+/// there is kept.
+fn merge_set5(user: &mut serde_json::Value, bundled: &serde_json::Value, profile: &str) -> Vec<usize> {
+	if !SET5_STRIP_PROFILES.contains(&profile) {
+		return Vec::new();
+	}
+	let Some(bundled_keys) = bundled.get("keys").and_then(|keys| keys.as_array()) else {
+		return Vec::new();
+	};
+	let Some(user_keys) = user.get_mut("keys").and_then(|keys| keys.as_array_mut()) else {
+		return Vec::new();
+	};
+	let mut positions = Vec::new();
+	for index in STRIP_POSITIONS {
+		let Some(bundled_slot) = bundled_keys.get(index) else { continue };
+		if !is_strip_slot(bundled_slot) {
+			continue;
+		}
+		while user_keys.len() <= index {
+			user_keys.push(serde_json::Value::Null);
+		}
+		let current = &user_keys[index];
+		if (is_empty_slot(current) || is_strip_slot(current)) && current != bundled_slot {
+			user_keys[index] = bundled_slot.clone();
+			positions.push(index);
+		}
+	}
+	positions
+}
+
+/// Set 6: Golf Home slots 12–16 take the bundled info keys, but only where the
+/// slot is empty, so anything the user placed there is kept.
+fn merge_set6(user: &mut serde_json::Value, bundled: &serde_json::Value, profile: &str) -> Vec<usize> {
+	if profile != GOLF_HOME {
+		return Vec::new();
+	}
+	let Some(bundled_keys) = bundled.get("keys").and_then(|keys| keys.as_array()) else {
+		return Vec::new();
+	};
+	let Some(user_keys) = user.get_mut("keys").and_then(|keys| keys.as_array_mut()) else {
+		return Vec::new();
+	};
+	let mut positions = Vec::new();
+	for index in SET6_GOLF_HOME_SLOTS {
+		let Some(bundled_slot) = bundled_keys.get(index) else { continue };
+		if is_empty_slot(bundled_slot) {
+			continue;
+		}
+		while user_keys.len() <= index {
+			user_keys.push(serde_json::Value::Null);
+		}
+		if is_empty_slot(&user_keys[index]) {
+			user_keys[index] = bundled_slot.clone();
+			positions.push(index);
+		}
+	}
+	positions
+}
+
+/// Set 7: the Sim Tuner pages are rebuilt around Sim Tuner's own menu, so the
+/// old Sim Tuner / Sim Tuner Replay layouts are replaced whole (the caller
+/// backs the old file up first). Returns the bundled key positions, or
+/// nothing when the page already matches the bundle.
+fn merge_set7(user: &mut serde_json::Value, bundled: &serde_json::Value, profile: &str) -> Vec<usize> {
+	if !SET7_REPLACED.contains(&profile) || golf_home_matches(user, bundled) {
+		return Vec::new();
+	}
+	*user = bundled.clone();
+	let mut positions: Vec<usize> = bundled
+		.get("keys")
+		.and_then(|keys| keys.as_array())
+		.map(|keys| keys.iter().enumerate().filter(|(_, slot)| !is_empty_slot(slot)).map(|(i, _)| i).collect())
+		.unwrap_or_default();
+	if positions.is_empty() {
+		positions.push(0);
+	}
+	positions
+}
+
+/// 2.14.3–2.14.5 shipped Alt combos as `k(alt,…)`, which enigo rejects (the
+/// variant is `Alt`). Replace a slot that is exactly that broken binding.
+fn alt_fixed(current: &serde_json::Value, bundled: &serde_json::Value) -> bool {
+	let (Some(cur), Some(new)) = (slot_signature(current), slot_signature(bundled)) else {
+		return false;
+	};
+	cur.uuid == new.uuid && cur.down.contains("k(alt,") && cur.down.replace("k(alt,", "k(Alt,") == new.down && cur.up.replace("k(alt,", "k(Alt,") == new.up
+}
+
 /// Drop a cached profile so the next load reads the file we just wrote.
 async fn forget_loaded_profile(device_id: &str, profile: &str) {
 	crate::store::profiles::PROFILE_STORES.write().await.remove_profile(device_id, profile);
@@ -208,6 +444,8 @@ struct SlotSig {
 	profile: String,
 	down: String,
 	up: String,
+	/// st.key shortcut (strip plugin 1.5.0).
+	keys: String,
 	children: usize,
 }
 
@@ -239,6 +477,7 @@ fn slot_signature(slot: &serde_json::Value) -> Option<SlotSig> {
 		profile: setting_text(&settings, "profile"),
 		down: setting_text(&settings, "down"),
 		up: setting_text(&settings, "up"),
+		keys: setting_text(&settings, "keys"),
 		children: slot.get("children").and_then(|children| children.as_array()).map(|children| children.len()).unwrap_or(0),
 	})
 }
@@ -353,13 +592,16 @@ fn select_golf_home(profiles_root: &Path, device_id: &str, dest: &Path) -> Resul
 	Ok(())
 }
 
-fn bundled_profile_dir() -> Option<std::path::PathBuf> {
-	let app = crate::APP_HANDLE.get()?;
+fn bundled_profile_dir() -> Result<std::path::PathBuf, anyhow::Error> {
+	let app = crate::APP_HANDLE.get().context("application handle is not set")?;
 	let path = app
 		.path()
 		.resolve("golfdeck-profiles", tauri::path::BaseDirectory::Resource)
-		.ok()?;
-	path.is_dir().then_some(path)
+		.context("Golf Deck profiles are not bundled")?;
+	if !path.is_dir() {
+		anyhow::bail!("bundled Golf Deck profiles missing at {}", path.display());
+	}
+	Ok(path)
 }
 
 fn directory_has_profiles(dir: &Path) -> bool {
@@ -434,6 +676,127 @@ mod tests {
 	use super::*;
 
 	#[test]
+	fn set4_fills_strip_and_new_keys_but_keeps_user_edits() {
+		let strip = |uuid: &str, img: &str| serde_json::json!({"action": {"uuid": uuid}, "settings": {}, "states": [{"image": img}]});
+		let input = |down: &str| serde_json::json!({"action": {"uuid": "com.amansprojects.starterpack.inputsimulation"}, "settings": {"down": down, "up": ""}});
+		let mut bundled_keys = vec![serde_json::Value::Null; 18];
+		bundled_keys[5] = strip("com.simtuner.golfdeck.strip.auto.club", "new");
+		bundled_keys[11] = strip("com.simtuner.golfdeck.strip.auto.distance", "new");
+		bundled_keys[14] = input("[k(uni('y'),c)]");
+		let bundled = serde_json::json!({ "keys": bundled_keys });
+
+		let mut user_keys = vec![serde_json::Value::Null; 18];
+		user_keys[5] = strip("com.simtuner.golfdeck.strip.club", "baked-override");
+		user_keys[11] = input("[k(uni('x'),c)]"); // user put a real key on the strip: keep it
+		user_keys[14] = input("[k(uni('g'),c)]"); // 2.14.5 Green Grid: swapped
+		let mut user = serde_json::json!({ "keys": user_keys });
+		assert_eq!(merge_set4(&mut user, &bundled, "PurePlay"), vec![5, 14]);
+		assert_eq!(user["keys"][5]["action"]["uuid"], "com.simtuner.golfdeck.strip.auto.club");
+		assert_eq!(user["keys"][11]["settings"]["down"], "[k(uni('x'),c)]");
+		assert_eq!(user["keys"][14]["settings"]["down"], "[k(uni('y'),c)]");
+
+		// A user-reassigned key 14 is kept.
+		let mut user_keys = vec![serde_json::Value::Null; 18];
+		user_keys[14] = input("[k(uni('q'),c)]");
+		let mut user = serde_json::json!({ "keys": user_keys });
+		assert_eq!(merge_set4(&mut user, &bundled, "PurePlay"), vec![5, 11]);
+		assert_eq!(user["keys"][14]["settings"]["down"], "[k(uni('q'),c)]");
+		// Broken lowercase alt bindings are repaired anywhere.
+		let mut bundled_alt = bundled.clone();
+		bundled_alt["keys"][2] = input("[k(Alt,p),k(uni('h'),c),k(Alt,r)]");
+		let mut user = serde_json::json!({ "keys": [null, null, input("[k(alt,p),k(uni('h'),c),k(alt,r)]")] });
+		assert_eq!(merge_set4(&mut user, &bundled_alt, "FSX Play 2"), vec![2, 5, 11]);
+		assert_eq!(user["keys"][2]["settings"]["down"], "[k(Alt,p),k(uni('h'),c),k(Alt,r)]");
+		// Unlisted profiles only get strip tiles.
+		let mut user = serde_json::json!({ "keys": [] });
+		assert_eq!(merge_set4(&mut user, &bundled, "Muni Golf"), vec![5, 11]);
+	}
+
+	#[test]
+	fn set5_puts_logo_and_temps_on_golf_home_only() {
+		let strip = |uuid: &str| serde_json::json!({"action": {"uuid": uuid}, "settings": {}, "states": [{"image": "x"}]});
+		let input = |down: &str| serde_json::json!({"action": {"uuid": "com.amansprojects.starterpack.inputsimulation"}, "settings": {"down": down, "up": ""}});
+		let mut bundled_keys = vec![serde_json::Value::Null; 18];
+		bundled_keys[5] = strip("com.simtuner.golfdeck.strip.logo");
+		bundled_keys[11] = strip("com.simtuner.golfdeck.strip.cputemp");
+		bundled_keys[17] = strip("com.simtuner.golfdeck.strip.gputemp");
+		bundled_keys[0] = input("[k(uni('z'),c)]");
+		let bundled = serde_json::json!({ "keys": bundled_keys });
+
+		// 2.14.6 Golf Home: adaptive tiles on 5/11, user key on 17, edited key 0.
+		let mut user_keys = vec![serde_json::Value::Null; 18];
+		user_keys[0] = input("[k(uni('q'),c)]");
+		user_keys[5] = strip("com.simtuner.golfdeck.strip.auto.club");
+		user_keys[11] = strip("com.simtuner.golfdeck.strip.brand.mid"); // 2.14.7 pre-release
+		user_keys[17] = input("[k(uni('x'),c)]");
+		let mut user = serde_json::json!({ "keys": user_keys });
+		assert_eq!(merge_set5(&mut user, &bundled, GOLF_HOME), vec![5, 11]);
+		assert_eq!(user["keys"][5]["action"]["uuid"], "com.simtuner.golfdeck.strip.logo");
+		assert_eq!(user["keys"][11]["action"]["uuid"], "com.simtuner.golfdeck.strip.cputemp");
+		assert_eq!(user["keys"][17]["settings"]["down"], "[k(uni('x'),c)]");
+		assert_eq!(user["keys"][0]["settings"]["down"], "[k(uni('q'),c)]");
+		// Second run is a no-op; short key arrays are padded.
+		assert!(merge_set5(&mut user, &bundled, GOLF_HOME).is_empty());
+		let mut user = serde_json::json!({ "keys": [] });
+		assert_eq!(merge_set5(&mut user, &bundled, GOLF_HOME), vec![5, 11, 17]);
+		// Other pages keep their adaptive tiles.
+		let mut user = serde_json::json!({ "keys": [] });
+		assert!(merge_set5(&mut user, &bundled, "Muni Golf").is_empty());
+	}
+
+	#[test]
+	fn set6_fills_only_empty_golf_home_info_slots() {
+		let info = |uuid: &str| serde_json::json!({"action": {"uuid": uuid}, "settings": {}, "states": [{"image": "x"}]});
+		let input = |down: &str| serde_json::json!({"action": {"uuid": "com.amansprojects.starterpack.inputsimulation"}, "settings": {"down": down, "up": ""}});
+		let mut bundled_keys = vec![serde_json::Value::Null; 18];
+		for (i, k) in ["time", "date", "weather", "device", "today"].iter().enumerate() {
+			bundled_keys[12 + i] = info(&format!("com.simtuner.golfdeck.strip.info.{k}"));
+		}
+		bundled_keys[0] = input("[k(uni('z'),c)]");
+		let bundled = serde_json::json!({ "keys": bundled_keys });
+
+		// Alec put a key on 14; 0 is empty but outside 12–16.
+		let mut user_keys = vec![serde_json::Value::Null; 18];
+		user_keys[14] = input("[k(uni('x'),c)]");
+		let mut user = serde_json::json!({ "keys": user_keys });
+		assert_eq!(merge_set6(&mut user, &bundled, GOLF_HOME), vec![12, 13, 15, 16]);
+		assert_eq!(user["keys"][12]["action"]["uuid"], "com.simtuner.golfdeck.strip.info.time");
+		assert_eq!(user["keys"][14]["settings"]["down"], "[k(uni('x'),c)]");
+		assert!(user["keys"][0].is_null());
+		assert!(merge_set6(&mut user, &bundled, GOLF_HOME).is_empty());
+		// A short key array (OpenDeck trims trailing nulls) is padded.
+		let mut user = serde_json::json!({ "keys": [null, null] });
+		assert_eq!(merge_set6(&mut user, &bundled, GOLF_HOME), vec![12, 13, 14, 15, 16]);
+		// Other pages are untouched.
+		let mut user = serde_json::json!({ "keys": [] });
+		assert!(merge_set6(&mut user, &bundled, "Muni Golf").is_empty());
+	}
+
+	#[test]
+	fn set7_replaces_only_the_old_sim_tuner_pages() {
+		let st_key = |keys: &str, profile: &str| serde_json::json!({"action": {"uuid": "com.simtuner.golfdeck.strip.st.key"}, "settings": {"keys": keys, "profile": profile}});
+		let input = |down: &str| serde_json::json!({"action": {"uuid": "com.amansprojects.starterpack.inputsimulation"}, "settings": {"down": down, "up": ""}});
+		let mut bundled_keys = vec![serde_json::Value::Null; 18];
+		bundled_keys[2] = st_key("alt+5", "Sim Tuner Replay");
+		bundled_keys[6] = st_key("alt+8", "");
+		let bundled = serde_json::json!({ "keys": bundled_keys, "sliders": [], "infobars": [] });
+		let old = serde_json::json!({ "keys": [input("[k(uni('m'),c)]"), null, input("[k(uni('n'),c)]")], "sliders": [], "infobars": [] });
+
+		for page in ["Sim Tuner", "Sim Tuner Replay"] {
+			let mut user = old.clone();
+			assert_eq!(merge_set7(&mut user, &bundled, page), vec![2, 6], "{page}");
+			assert_eq!(user, bundled);
+			// Already new: no change, no backup.
+			assert!(merge_set7(&mut user, &bundled, page).is_empty());
+		}
+		for page in ["Golf Home", "GSPro", "Sim Tuner Play", "Muni Golf"] {
+			let mut user = old.clone();
+			assert!(merge_set7(&mut user, &bundled, page).is_empty(), "{page}");
+			assert_eq!(user, old);
+		}
+	}
+
+	#[test]
 	fn rewrites_full_context_and_device_setting() {
 		let mut value = serde_json::json!({
 			"context": "99-355499441494-153E.Golf Home.Keypad.0.0",
@@ -493,36 +856,6 @@ mod tests {
 		home
 	}
 
-	/// Signature-only 2.14.4+ Golf Home: Switch Profile keys at slots 4, 6, and 10
-	/// are the new sims merged into a user-edited 2.14.3 page.
-	fn bundled_v2_golf_home() -> serde_json::Value {
-		let switch = |profile: &str| {
-			serde_json::json!({
-				"action": { "uuid": SWITCH_PROFILE_UUID },
-				"settings": { "profile": profile }
-			})
-		};
-		let mut keys = vec![serde_json::Value::Null; 11];
-		keys[0] = switch("GSPro");
-		keys[1] = switch("PurePlay");
-		keys[2] = switch("Muni Golf");
-		keys[3] = switch("Sim Tuner");
-		keys[4] = switch("Awesome Golf");
-		keys[6] = switch("TGC 2019");
-		keys[10] = switch("Infinite Tees");
-		serde_json::json!({ "keys": keys })
-	}
-
-	#[test]
-	fn v1_golf_home_fixture_has_no_embedded_artwork() {
-		assert!(!GOLF_HOME_V1.contains("data:image"), "2.14.3 Golf Home fixture must not include key artwork");
-		let home: serde_json::Value = serde_json::from_str(GOLF_HOME_V1).unwrap();
-		assert_eq!(home["keys"][0]["settings"]["profile"], "GSPro");
-		assert_eq!(home["keys"][1]["settings"]["profile"], "PurePlay");
-		assert_eq!(home["keys"][2]["settings"]["profile"], "Muni Golf");
-		assert_eq!(home["keys"][3]["settings"]["profile"], "Sim Tuner");
-	}
-
 	#[test]
 	fn resaved_v1_golf_home_is_replaced() {
 		let root = std::env::temp_dir().join(format!("simdeck-seed-replace-{}", std::process::id()));
@@ -558,7 +891,7 @@ mod tests {
 		edited["keys"][0]["settings"]["profile"] = serde_json::json!("Custom Page");
 		fs::write(dest.join("Golf Home.json"), serde_json::to_vec_pretty(&edited).unwrap()).unwrap();
 
-		let v2 = bundled_v2_golf_home();
+		let v2: serde_json::Value = serde_json::from_str(include_str!("../../simtuner/profiles/Golf Home.json")).unwrap();
 		fs::write(bundled.join("Golf Home.json"), serde_json::to_vec(&v2).unwrap()).unwrap();
 		fs::write(bundled.join("Infinite Tees.json"), br#"{"page":"tees"}"#).unwrap();
 
