@@ -47,15 +47,12 @@ jobs:
       - name: Install frontend dependencies
         run: deno install
 
-      - name: Build AKP153 plugin from pinned commit
+      - name: Build Sim Deck device plugin 0.11.3 from plugins/opendeck-akp153
         shell: pwsh
         run: |
-          $pin = (Get-Content -Raw simtuner/akp153/PIN).Trim()
-          $src = Join-Path $env:RUNNER_TEMP "akp153"
-          git clone --branch cursor/sim-deck-device-name-1e77 --depth 1 https://github.com/alecweinstein/simtuner-deck-akp153.git $src
-          $head = (git -C $src rev-parse HEAD).Trim()
-          if ($head -ne $pin) { throw "AKP153 checkout $head does not match pin $pin" }
+          $src = "plugins/opendeck-akp153"
           cargo build --release --manifest-path (Join-Path $src "Cargo.toml")
+          if ($LASTEXITCODE -ne 0) { throw "Device plugin build failed" }
           $dest = "simtuner/akp153/st.lynx.plugins.opendeck-akp153.sdPlugin"
           New-Item -ItemType Directory -Force -Path (Join-Path $dest "assets") | Out-Null
           Copy-Item (Join-Path $src "manifest.json") $dest
@@ -64,9 +61,9 @@ jobs:
           Copy-Item (Join-Path $src "CHANGES") $dest
           Copy-Item (Join-Path $src "target\release\opendeck-akp153.exe") (Join-Path $dest "opendeck-akp153-win.exe")
           $manifest = Get-Content (Join-Path $dest "manifest.json") -Raw
-          if ($manifest -notmatch '"Name": "Sim Deck"') { throw "AKP153 plugin name is not Sim Deck" }
-          if ($manifest -notmatch '"Version": "0.11.2"') { throw "AKP153 plugin version is not 0.11.2" }
-          if (-not (Test-Path (Join-Path $dest "opendeck-akp153-win.exe"))) { throw "AKP153 Windows binary missing" }
+          if ($manifest -notmatch '"Name": "Sim Deck"') { throw "Device plugin name is not Sim Deck" }
+          if ($manifest -notmatch '"Version": "0.11.3"') { throw "Device plugin version is not 0.11.3" }
+          if (-not (Test-Path (Join-Path $dest "opendeck-akp153-win.exe"))) { throw "Device plugin Windows binary missing" }
 
       - name: Build NSIS installer
         run: deno task tauri build --bundles nsis
