@@ -76,7 +76,10 @@ pub const GOLF_HOME_FILE: &str = "Golf Home.json";
 /// 18 (2.16.14) updates the ShotForge pages to ShotForge's current hotkeys and puts Club Up, Club Down and
 /// Putter on the first page; Flyover, Heatmap and Concede move to ShotForge 2, which also gets Green Grid.
 /// Only keys still as shipped at their original positions change. The old pages are backed up under set18/.
-pub const PROFILE_SET: u32 = 18;
+/// 19 (2.16.15) changes the Muni Golf Mulligan key from Left Ctrl to Ctrl+N and shows a big M like the other
+/// mulligan keys. Only a Mulligan key still as shipped changes; a key the user edited or removed is left alone.
+/// The old page is backed up under set19/.
+pub const PROFILE_SET: u32 = 19;
 /// GSPro Aim Point key slot, and the F3 binding it had before set 14.
 const SET14_GSPRO_AIM_SLOT: usize = 10;
 const SET14_GSPRO_AIM_OLD_DOWN: &str = "[k(F3,c)]";
@@ -541,6 +544,9 @@ pub fn upgrade_pages(u: &Upgrade) -> Result<UpgradeReport, anyhow::Error> {
 	if applied < 18 {
 		upgrade_set18(u, &mut report)?;
 	}
+	if applied < 19 {
+		run("set19", merge_set19, &kept, &mut report)?;
+	}
 	for name in kept {
 		if !report.kept.contains(&name) {
 			report.kept.push(name);
@@ -918,6 +924,38 @@ pub fn merge_set14(user: &mut serde_json::Value, bundled: &serde_json::Value, ct
 	{
 		user_keys[SET14_GSPRO_AIM_SLOT] = new.clone();
 		positions.push(SET14_GSPRO_AIM_SLOT);
+	}
+	positions
+}
+
+/// Set 19: the Muni Golf Mulligan key that still sends Left Ctrl exactly as shipped sends Ctrl+N and shows M.
+/// The key keeps its position, including when the user moved it elsewhere on the Muni Golf page.
+pub fn merge_set19(user: &mut serde_json::Value, bundled: &serde_json::Value, ctx: &PageCtx) -> Vec<usize> {
+	let mut positions = Vec::new();
+	if ctx.profile != "Muni Golf" {
+		return positions;
+	}
+	let Some(new) = bundled.get("keys").and_then(|keys| keys.as_array()).and_then(|keys| keys.first()).filter(|key| !key.is_null()) else {
+		return positions;
+	};
+	let Some(user_keys) = user.get_mut("keys").and_then(|keys| keys.as_array_mut()) else {
+		return positions;
+	};
+	for (position, old) in user_keys.iter_mut().enumerate() {
+		let is_mulligan = old.get("states").and_then(|states| states.as_array()).is_some_and(|states| {
+			states.iter().any(|state| {
+				["text_override", "text"].iter().any(|field| state.get(*field).and_then(|text| text.as_str()).is_some_and(|text| text.trim().eq_ignore_ascii_case("Mulligan")))
+			})
+		});
+		let old_down = setting_text(&old.get("settings").cloned().unwrap_or(serde_json::Value::Null), "down");
+		if slot_uuid(old) == "com.amansprojects.starterpack.inputsimulation"
+			&& old_down == "[k(LControl,c)]"
+			&& is_mulligan
+			&& ctx.slot_is_shipped(0, old)
+		{
+			*old = with_context_of(new.clone(), old);
+			positions.push(position);
+		}
 	}
 	positions
 }
@@ -1822,7 +1860,7 @@ mod tests {
 			assert!(merge_set12(&mut user, &bundled, &ctx(page, &none, &[])).is_empty(), "{page}");
 			assert_eq!(user, old);
 		}
-		assert_eq!(PROFILE_SET, 18);
+		assert_eq!(PROFILE_SET, 19);
 	}
 
 
@@ -2345,6 +2383,113 @@ mod tests {
 		assert!(deck.backups.join("set14/GSPro.json").is_file());
 		let report = upgrade_pages(&deck.upgrade(14, &index)).unwrap();
 		assert!(report.updated.is_empty());
+	}
+
+	// --- set 19: Muni Golf mulligan -------------------------------------------------------------
+
+	fn set19_pages() -> (serde_json::Value, serde_json::Value) {
+		let new: serde_json::Value = serde_json::from_str(include_str!("../../simtuner/profiles/Muni Golf.json")).unwrap();
+		let mut old = new.clone();
+		old["keys"][0]["settings"]["down"] = serde_json::json!("[k(LControl,c)]");
+		old["keys"][0]["states"][0]["image"] = serde_json::json!("data:image/png;base64,b2xk");
+		old["keys"][0]["states"][0]["image_override"] = serde_json::json!("data:image/png;base64,b2xk");
+		(old, new)
+	}
+
+	#[test]
+	fn set19_muni_mulligan_sends_ctrl_n_and_shows_the_standard_m() {
+		let (_, new) = set19_pages();
+		let shotforge: serde_json::Value = serde_json::from_str(include_str!("../../simtuner/profiles/ShotForge.json")).unwrap();
+		let key = &new["keys"][0];
+		assert_eq!(key["settings"]["down"], "[k(Control,p),k(uni('n'),c),k(Control,r)]");
+		assert_eq!(key["settings"]["up"], "");
+		assert!(key["states"] == shotforge["keys"][0]["states"], "Muni Mulligan icon should match the standard M mulligan icon");
+		let raw: serde_json::Value = serde_json::from_str(SHIPPED_PAGES).unwrap();
+		assert_eq!(raw["pages"]["Muni Golf"][page_fingerprint(&new, None)], 19);
+		assert_eq!(raw["slots"]["Muni Golf"]["0"]["5024f6cb26c22f26"], 13);
+	}
+
+	#[test]
+	fn set19_updates_unedited_muni_mulligan_and_keeps_user_changes() {
+		use base64::Engine;
+		let (old, new) = set19_pages();
+		let index = index_of(&[("Muni Golf", &old), ("Muni Golf", &new)]);
+
+		let deck = Deck::new("set19-plain");
+		fs::copy(pack_dir().join("Muni Golf.json"), deck.bundled.join("Muni Golf.json")).unwrap();
+		fs::copy(pack_dir().join("Muni Golf 2.json"), deck.bundled.join("Muni Golf 2.json")).unwrap();
+		fs::copy(pack_dir().join("Muni Golf 2.json"), deck.dest.join("Muni Golf 2.json")).unwrap();
+		fs::write(deck.dest.join("Muni Golf.json"), serde_json::to_vec_pretty(&old).unwrap()).unwrap();
+		let before = fs::read(deck.dest.join("Muni Golf.json")).unwrap();
+		let report = upgrade_pages(&deck.upgrade(18, &index)).unwrap();
+		assert_eq!(report.updated, vec!["Muni Golf".to_owned()]);
+		let read = |deck: &Deck| -> serde_json::Value { serde_json::from_slice(&fs::read(deck.dest.join("Muni Golf.json")).unwrap()).unwrap() };
+		assert!(read(&deck) == new, "unedited Muni Golf page should become the new bundled page");
+		assert_eq!(fs::read(deck.backups.join("set19/Muni Golf.json")).unwrap(), before);
+
+		// Runs once: if the user later sets the old binding again, a deck on set 19 keeps it.
+		fs::write(deck.dest.join("Muni Golf.json"), serde_json::to_vec_pretty(&old).unwrap()).unwrap();
+		assert!(upgrade_pages(&deck.upgrade(19, &index)).unwrap().updated.is_empty());
+		assert!(read(&deck) == old);
+		let mut already = new.clone();
+		assert!(merge_set19(&mut already, &new, &ctx("Muni Golf", &index, &[])).is_empty());
+
+		// Other edits on the page stay; only the Mulligan key changes.
+		let mut user = old.clone();
+		user["keys"][1]["settings"]["down"] = serde_json::json!("[k(uni('z'),c)]");
+		let mut expected = user.clone();
+		expected["keys"][0] = new["keys"][0].clone();
+		assert_eq!(merge_set19(&mut user, &new, &ctx("Muni Golf", &index, &[])), vec![0]);
+		assert!(user == expected);
+
+		// The user changed the Mulligan binding or its look: kept.
+		let mut rebound = old.clone();
+		rebound["keys"][0]["settings"]["down"] = serde_json::json!("[k(uni('q'),c)]");
+		let mut styled = old.clone();
+		styled["keys"][0]["states"][0]["colour"] = serde_json::json!("#00FF00");
+		let mut custom_icon = old.clone();
+		custom_icon["keys"][0]["states"][0]["image_override"] = serde_json::json!("data:image/png;base64,bWluZQ==");
+		let mut removed = old.clone();
+		removed["keys"][0] = serde_json::Value::Null;
+		for original in [rebound, styled, custom_icon, removed] {
+			let mut user = original.clone();
+			assert!(merge_set19(&mut user, &new, &ctx("Muni Golf", &index, &[])).is_empty());
+			assert!(user == original);
+		}
+		let mut other = old.clone();
+		assert!(merge_set19(&mut other, &new, &ctx("Muni Golf 2", &index, &[])).is_empty());
+		assert!(other == old);
+
+		// Moved by the user to another slot: updated in place.
+		let mut moved = old.clone();
+		moved["keys"].as_array_mut().unwrap().swap(0, 1);
+		moved["keys"][1]["context"] = serde_json::json!("Keypad.1.0");
+		assert_eq!(merge_set19(&mut moved, &new, &ctx("Muni Golf", &index, &[])), vec![1]);
+		assert!(moved["keys"][0] == old["keys"][1]);
+		assert_eq!(moved["keys"][1]["settings"], new["keys"][0]["settings"]);
+		assert_eq!(moved["keys"][1]["context"], "Keypad.1.0");
+
+		// Re-saved by the app with the icon on disk and a live context.
+		let mut resaved = old.clone();
+		let images = deck.root.join("images/99-TEST");
+		let dir = images.join("Muni Golf").join("Keypad.0.0");
+		fs::create_dir_all(&dir).unwrap();
+		fs::write(dir.join("0-user.png"), base64::engine::general_purpose::STANDARD.decode("b2xk").unwrap()).unwrap();
+		resaved["keys"][0]["states"][0]["image_override"] = serde_json::json!("0-user.png");
+		resaved["keys"][0]["context"] = serde_json::json!("99-TEST.Muni Golf.Keypad.0.0");
+		fs::write(deck.dest.join("Muni Golf.json"), serde_json::to_vec_pretty(&resaved).unwrap()).unwrap();
+		let mut upgrade = deck.upgrade(18, &index);
+		upgrade.images = Some(&images);
+		assert_eq!(upgrade_pages(&upgrade).unwrap().updated, vec!["Muni Golf".to_owned()]);
+		let saved = read(&deck);
+		assert!(saved["keys"][0]["states"] == new["keys"][0]["states"]);
+		assert_eq!(saved["keys"][0]["settings"], new["keys"][0]["settings"]);
+		assert_eq!(saved["keys"][0]["context"], "99-TEST.Muni Golf.Keypad.0.0");
+
+		// A deleted Muni Golf page is not restored.
+		fs::remove_file(deck.dest.join("Muni Golf.json")).unwrap();
+		upgrade_pages(&deck.upgrade(18, &index)).unwrap();
+		assert!(!deck.dest.join("Muni Golf.json").exists());
 	}
 
 	// --- set 18: ShotForge hotkeys --------------------------------------------------------------

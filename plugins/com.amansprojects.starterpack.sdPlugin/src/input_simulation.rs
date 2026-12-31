@@ -890,4 +890,30 @@ mod tests {
 			assert!(seen.contains(name), "missing {name}");
 		}
 	}
+
+	#[test]
+	fn muni_mulligan_emits_ctrl_n_and_releases_both_keys() {
+		let page: serde_json::Value = serde_json::from_str(include_str!("../../../simtuner/profiles/Muni Golf.json")).unwrap();
+		let library: serde_json::Value = serde_json::from_str(include_str!("../../../simtuner/artwork/sim-presets.json")).unwrap();
+		let sim = library["sims"].as_array().unwrap().iter().find(|s| s["name"] == "Muni Golf").unwrap();
+		let preset = sim["presets"].as_array().unwrap().iter().find(|p| p["title"] == "Mulligan").unwrap();
+		for settings in [&page["keys"][0]["settings"], &preset["settings"]] {
+			let tokens = parse(settings["down"].as_str().unwrap());
+			assert_eq!(tokens, vec![
+				Token::Key(Key::Control, Direction::Press),
+				Token::Key(Key::Unicode('n'), Direction::Click),
+				Token::Key(Key::Control, Direction::Release),
+			]);
+			assert_eq!(settings["up"], "");
+			let mut t = tracker_for_test();
+			let mut log = Vec::new();
+			t.execute(&tokens, Some("99-TEST.Muni Golf.Keypad.0.0"), Phase::Down, Instant::now(), &mut |token| {
+				log.push(token.clone());
+				Ok(())
+			}).unwrap();
+			assert_eq!(log, tokens);
+			assert!(t.held.is_empty());
+		}
+	}
+
 }

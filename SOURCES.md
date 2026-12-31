@@ -45,6 +45,7 @@ and the Sim Deck Sensors helper are separate works overlaid from a private pack)
 | 2.16.13 | [2.16.13](https://github.com/alecweinstein/simtuner-deck/tree/2.16.13) | 0.11.3 |
 | 2.16.14 | [2.16.14](https://github.com/alecweinstein/simtuner-deck/tree/2.16.14) | 0.11.3 |
 | 2.16.15 | [2.16.15](https://github.com/alecweinstein/simtuner-deck/tree/2.16.15) | 0.11.3 |
+| 2.16.15 (rebuilt with Muni Golf Mulligan fix) | [2.16.15-muni](https://github.com/alecweinstein/simtuner-deck/tree/2.16.15-muni) | 0.11.3 |
 
 2.14.6 through 2.14.18 were rebuilt from the recorded per-version application patches applied to the
 2.14.5 build tree, because those versions were never committed as git commits. Each rebuilt tree reports
@@ -58,3 +59,5 @@ Sim Deck releases, so they are not listed here.
 
 From 2.16.15, the official installer carries the profile artwork as separate data files in its
 private resources instead of compiling it into sim-deck.exe. Those data files are not in this source.
+
+The current 2.16.15 build includes the Muni Golf Mulligan fix and profile set 19; its corresponding source is tag 2.16.15-muni. Tag 2.16.15 is the earlier 2.16.15 build.
