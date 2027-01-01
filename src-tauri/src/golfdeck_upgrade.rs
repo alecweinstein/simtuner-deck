@@ -76,7 +76,7 @@ pub const GOLF_HOME_FILE: &str = "Golf Home.json";
 /// 18 (2.16.14) updates the ShotForge pages to ShotForge's current hotkeys and puts Club Up, Club Down and
 /// Putter on the first page; Flyover, Heatmap and Concede move to ShotForge 2, which also gets Green Grid.
 /// Only keys still as shipped at their original positions change. The old pages are backed up under set18/.
-/// 19 (2.16.15) changes the Muni Golf Mulligan key from Left Ctrl to Ctrl+N and shows a big M like the other
+/// 19 (2.16.15) changes the Muni Golf Mulligan key from Left Ctrl (or Ctrl+N from the first unreleased 2.16.15 build) to Ctrl+M and shows a big M like the other
 /// mulligan keys. Only a Mulligan key still as shipped changes; a key the user edited or removed is left alone.
 /// The old page is backed up under set19/.
 pub const PROFILE_SET: u32 = 19;
@@ -928,9 +928,15 @@ pub fn merge_set14(user: &mut serde_json::Value, bundled: &serde_json::Value, ct
 	positions
 }
 
-/// Set 19: the Muni Golf Mulligan key that still sends Left Ctrl exactly as shipped sends Ctrl+N and shows M.
+/// Set 19: the Muni Golf Mulligan key that still sends Left Ctrl or the interim Ctrl+N exactly as shipped sends Ctrl+M and shows M.
 /// The key keeps its position, including when the user moved it elsewhere on the Muni Golf page.
+const SET19_INTERIM_DOWN: &str = "[k(Control,p),k(uni('n'),c),k(Control,r)]";
+
 pub fn merge_set19(user: &mut serde_json::Value, bundled: &serde_json::Value, ctx: &PageCtx) -> Vec<usize> {
+	merge_set19_matching(user, bundled, ctx, &["[k(LControl,c)]", SET19_INTERIM_DOWN])
+}
+
+fn merge_set19_matching(user: &mut serde_json::Value, bundled: &serde_json::Value, ctx: &PageCtx, previous: &[&str]) -> Vec<usize> {
 	let mut positions = Vec::new();
 	if ctx.profile != "Muni Golf" {
 		return positions;
@@ -949,7 +955,7 @@ pub fn merge_set19(user: &mut serde_json::Value, bundled: &serde_json::Value, ct
 		});
 		let old_down = setting_text(&old.get("settings").cloned().unwrap_or(serde_json::Value::Null), "down");
 		if slot_uuid(old) == "com.amansprojects.starterpack.inputsimulation"
-			&& old_down == "[k(LControl,c)]"
+			&& previous.contains(&old_down.as_str())
 			&& is_mulligan
 			&& ctx.slot_is_shipped(0, old)
 		{
@@ -958,6 +964,29 @@ pub fn merge_set19(user: &mut serde_json::Value, bundled: &serde_json::Value, ct
 		}
 	}
 	positions
+}
+
+fn merge_set19_interim(user: &mut serde_json::Value, bundled: &serde_json::Value, ctx: &PageCtx) -> Vec<usize> {
+	merge_set19_matching(user, bundled, ctx, &[SET19_INTERIM_DOWN])
+}
+
+/// The first, unreleased 2.16.15 build sent Ctrl+N and also recorded profile set 19. Correct that build's
+/// unchanged Muni Golf Mulligan key once, keeping profile set 19. The marker is written for every other
+/// deck too, so a user who later chooses Ctrl+N keeps that choice.
+pub fn correct_set19_interim(u: &Upgrade, migrate: bool) -> Result<Vec<String>, anyhow::Error> {
+	let dir = u.backups.join("set19-ctrl-m");
+	let marker = dir.join("done");
+	if marker.exists() {
+		return Ok(Vec::new());
+	}
+	let mut updated = Vec::new();
+	if migrate && u.dest.join("Muni Golf.json").exists() {
+		let pristine = HashSet::new();
+		updated = apply_profile_updates(u, "set19-ctrl-m", merge_set19_interim, &[], &pristine)?.0;
+	}
+	fs::create_dir_all(&dir)?;
+	fs::write(&marker, b"Muni Golf Mulligan correction to Ctrl+M applied\n")?;
+	Ok(updated)
 }
 
 /// Set 12: on Golf Home, the Switch Profile key for TGC 2019 becomes the
@@ -2397,11 +2426,11 @@ mod tests {
 	}
 
 	#[test]
-	fn set19_muni_mulligan_sends_ctrl_n_and_shows_the_standard_m() {
+	fn set19_muni_mulligan_sends_ctrl_m_and_shows_the_standard_m() {
 		let (_, new) = set19_pages();
 		let shotforge: serde_json::Value = serde_json::from_str(include_str!("../../simtuner/profiles/ShotForge.json")).unwrap();
 		let key = &new["keys"][0];
-		assert_eq!(key["settings"]["down"], "[k(Control,p),k(uni('n'),c),k(Control,r)]");
+		assert_eq!(key["settings"]["down"], "[k(Control,p),k(uni('m'),c),k(Control,r)]");
 		assert_eq!(key["settings"]["up"], "");
 		assert!(key["states"] == shotforge["keys"][0]["states"], "Muni Mulligan icon should match the standard M mulligan icon");
 		let raw: serde_json::Value = serde_json::from_str(SHIPPED_PAGES).unwrap();
@@ -2490,6 +2519,63 @@ mod tests {
 		fs::remove_file(deck.dest.join("Muni Golf.json")).unwrap();
 		upgrade_pages(&deck.upgrade(18, &index)).unwrap();
 		assert!(!deck.dest.join("Muni Golf.json").exists());
+	}
+
+	#[test]
+	fn set19_updates_interim_ctrl_n_muni_mulligan_to_ctrl_m() {
+		let (old, new) = set19_pages();
+		let mut interim = new.clone();
+		interim["keys"][0]["settings"]["down"] = serde_json::json!("[k(Control,p),k(uni('n'),c),k(Control,r)]");
+		let shipped = ShippedIndex::bundled();
+		assert!(ctx("Muni Golf", shipped, &[]).slot_is_shipped(0, &new["keys"][0]));
+		let mut actual_old_check = interim.clone();
+		assert_eq!(merge_set19(&mut actual_old_check, &new, &ctx("Muni Golf", shipped, &[])), vec![0]);
+		assert!(actual_old_check == new);
+
+		let index = index_of(&[("Muni Golf", &old), ("Muni Golf", &interim), ("Muni Golf", &new)]);
+		let deck = Deck::new("set19-interim");
+		fs::copy(pack_dir().join("Muni Golf.json"), deck.bundled.join("Muni Golf.json")).unwrap();
+		let write = |page: &serde_json::Value| fs::write(deck.dest.join("Muni Golf.json"), serde_json::to_vec_pretty(page).unwrap()).unwrap();
+		let read = || -> serde_json::Value { serde_json::from_slice(&fs::read(deck.dest.join("Muni Golf.json")).unwrap()).unwrap() };
+
+		// Upgrading from an earlier set with the interim key.
+		write(&interim);
+		assert_eq!(upgrade_pages(&deck.upgrade(18, &index)).unwrap().updated, vec!["Muni Golf".to_owned()]);
+		assert!(read() == new);
+
+		// The interim build already recorded set 19: corrected once, with a backup.
+		write(&interim);
+		let before = fs::read(deck.dest.join("Muni Golf.json")).unwrap();
+		assert_eq!(correct_set19_interim(&deck.upgrade(19, &index), true).unwrap(), vec!["Muni Golf".to_owned()]);
+		assert!(read() == new);
+		assert_eq!(fs::read(deck.backups.join("set19-ctrl-m/Muni Golf.json")).unwrap(), before);
+		write(&interim);
+		assert!(correct_set19_interim(&deck.upgrade(19, &index), true).unwrap().is_empty());
+		assert!(read() == interim);
+
+		// Customised interim keys stay as the user left them.
+		let mut styled = interim.clone();
+		styled["keys"][0]["states"][0]["colour"] = serde_json::json!("#00FF00");
+		let mut custom_icon = interim.clone();
+		custom_icon["keys"][0]["states"][0]["image_override"] = serde_json::json!("data:image/png;base64,bWluZQ==");
+		for original in [styled, custom_icon, old] {
+			let deck = Deck::new("set19-interim-custom");
+			fs::copy(pack_dir().join("Muni Golf.json"), deck.bundled.join("Muni Golf.json")).unwrap();
+			fs::write(deck.dest.join("Muni Golf.json"), serde_json::to_vec_pretty(&original).unwrap()).unwrap();
+			assert!(correct_set19_interim(&deck.upgrade(19, &index), true).unwrap().is_empty());
+			let saved: serde_json::Value = serde_json::from_slice(&fs::read(deck.dest.join("Muni Golf.json")).unwrap()).unwrap();
+			assert!(saved == original);
+		}
+
+		// Moved interim key is corrected in place; a deleted page is not restored.
+		let mut moved = interim.clone();
+		moved["keys"].as_array_mut().unwrap().swap(0, 1);
+		assert_eq!(merge_set19(&mut moved, &new, &ctx("Muni Golf", &index, &[])), vec![1]);
+		assert_eq!(moved["keys"][1]["settings"]["down"], "[k(Control,p),k(uni('m'),c),k(Control,r)]");
+		let empty = Deck::new("set19-interim-deleted");
+		fs::copy(pack_dir().join("Muni Golf.json"), empty.bundled.join("Muni Golf.json")).unwrap();
+		assert!(correct_set19_interim(&empty.upgrade(19, &index), true).unwrap().is_empty());
+		assert!(!empty.dest.join("Muni Golf.json").exists());
 	}
 
 	// --- set 18: ShotForge hotkeys --------------------------------------------------------------

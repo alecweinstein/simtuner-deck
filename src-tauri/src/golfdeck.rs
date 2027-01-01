@@ -4,7 +4,7 @@
 
 use crate::golfdeck_seed::{GOLF_HOME, PageSetHealth, copy_bundled_into, install_staged, page_set_health, restore_golf_home, select_golf_home};
 use crate::golfdeck_seed;
-use crate::golfdeck_upgrade::{GOLF_HOME_FILE, PROFILE_SET, ShippedIndex, Upgrade, prepare_profile_bytes, sync_missing_profiles, upgrade_pages};
+use crate::golfdeck_upgrade::{GOLF_HOME_FILE, PROFILE_SET, ShippedIndex, Upgrade, correct_set19_interim, prepare_profile_bytes, sync_missing_profiles, upgrade_pages};
 use crate::shared::{DeviceInfo, config_dir};
 
 use std::fs;
@@ -71,6 +71,26 @@ async fn seed(device: &DeviceInfo) -> Result<(), anyhow::Error> {
 		}
 	}
 	if !fresh {
+		let interim_checked = backups.join("set19-ctrl-m").join("done").exists();
+		let interim = Upgrade {
+			dest: &dest,
+			bundled: &bundled,
+			device_id: &device.id,
+			backups: &backups,
+			images: Some(&images),
+			applied,
+			shipped: ShippedIndex::bundled(),
+		};
+		if !interim_checked && applied == PROFILE_SET {
+			match correct_set19_interim(&interim, true) {
+				Ok(updated) => {
+					for name in updated {
+						forget_loaded_profile(&device.id, &name).await;
+					}
+				}
+				Err(error) => log::warn!("Muni Golf Mulligan correction skipped for {}: {error:#}", device.id),
+			}
+		}
 		if applied >= PROFILE_SET {
 			// The usual update: the deck already has this pack, so no page is read or written.
 			log::info!("Golf Deck profile set {PROFILE_SET} already applied for {}; pages left as they are", device.id);
@@ -92,6 +112,9 @@ async fn seed(device: &DeviceInfo) -> Result<(), anyhow::Error> {
 		}
 		if !report.retired.is_empty() {
 			select_golf_home(&profiles_root, &device.id, &dest)?;
+		}
+		if let Err(error) = correct_set19_interim(&interim, false) {
+			log::warn!("Could not record the Muni Golf Mulligan correction for {}: {error:#}", device.id);
 		}
 		write_applied_set(&device.id, PROFILE_SET)?;
 		log::info!(
@@ -125,6 +148,9 @@ async fn seed(device: &DeviceInfo) -> Result<(), anyhow::Error> {
 		};
 		let report = sync_missing_profiles(&upgrade)?;
 		forget_loaded_profile(&device.id, GOLF_HOME).await;
+		if let Err(error) = fs::create_dir_all(backups.join("set19-ctrl-m")).and_then(|_| fs::write(backups.join("set19-ctrl-m/done"), b"")) {
+			log::warn!("Could not record the Muni Golf Mulligan correction for {}: {error}", device.id);
+		}
 		write_applied_set(&device.id, PROFILE_SET)?;
 		log::info!(
 			"Golf Deck profiles appeared for {} during seed; added [{}], Golf Home {}",
@@ -136,6 +162,9 @@ async fn seed(device: &DeviceInfo) -> Result<(), anyhow::Error> {
 	}
 	install_staged(&profiles_root, &staging, &dest, &device.id)?;
 	forget_loaded_profile(&device.id, GOLF_HOME).await;
+	if let Err(error) = fs::create_dir_all(backups.join("set19-ctrl-m")).and_then(|_| fs::write(backups.join("set19-ctrl-m/done"), b"")) {
+		log::warn!("Could not record the Muni Golf Mulligan correction for {}: {error}", device.id);
+	}
 	write_applied_set(&device.id, PROFILE_SET)?;
 	log::info!("Seeded {copied} Golf Deck profiles for {} and selected {GOLF_HOME}", device.id);
 	Ok(())

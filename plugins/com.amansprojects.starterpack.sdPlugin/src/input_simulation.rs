@@ -892,7 +892,7 @@ mod tests {
 	}
 
 	#[test]
-	fn muni_mulligan_emits_ctrl_n_and_releases_both_keys() {
+	fn muni_mulligan_emits_ctrl_m_and_releases_both_keys() {
 		let page: serde_json::Value = serde_json::from_str(include_str!("../../../simtuner/profiles/Muni Golf.json")).unwrap();
 		let library: serde_json::Value = serde_json::from_str(include_str!("../../../simtuner/artwork/sim-presets.json")).unwrap();
 		let sim = library["sims"].as_array().unwrap().iter().find(|s| s["name"] == "Muni Golf").unwrap();
@@ -901,7 +901,7 @@ mod tests {
 			let tokens = parse(settings["down"].as_str().unwrap());
 			assert_eq!(tokens, vec![
 				Token::Key(Key::Control, Direction::Press),
-				Token::Key(Key::Unicode('n'), Direction::Click),
+				Token::Key(Key::Unicode('m'), Direction::Click),
 				Token::Key(Key::Control, Direction::Release),
 			]);
 			assert_eq!(settings["up"], "");
